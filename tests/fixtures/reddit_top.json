@@ -1,0 +1,37 @@
+{
+  "kind": "Listing",
+  "data": {
+    "children": [
+      {
+        "kind": "t3",
+        "data": {
+          "id": "abc123",
+          "title": "New open-weight model beats GPT on coding",
+          "permalink": "/r/LocalLLaMA/comments/abc123/new_openweight_model/",
+          "url": "https://www.reddit.com/r/LocalLLaMA/comments/abc123/new_openweight_model/",
+          "author": "llm_fan",
+          "created_utc": 1764849600.0,
+          "score": 2150,
+          "num_comments": 312,
+          "subreddit": "LocalLLaMA",
+          "selftext": "Benchmarks **inside** &amp; links"
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "def456",
+          "title": "Cool agent framework",
+          "permalink": "/r/ClaudeAI/comments/def456/cool_agent_framework/",
+          "url": "https://github.com/acme/agent-kit",
+          "author": "builder",
+          "created_utc": 1764936000,
+          "score": 87,
+          "num_comments": 12,
+          "subreddit": "ClaudeAI",
+          "selftext": ""
+        }
+      }
+    ]
+  }
+}
