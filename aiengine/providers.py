@@ -32,7 +32,11 @@ def _check(r: httpx.Response, name: str) -> dict:
 def _send(name: str, fn):
     try:
         return fn()
-    except httpx.HTTPError as exc:  # timeouts, refused connections, DNS
+    except httpx.ConnectError as exc:
+        raise ProviderError(f"{name}: cannot connect (is the server running? is the URL right?)") from exc
+    except httpx.TimeoutException as exc:
+        raise ProviderError(f"{name}: timed out") from exc
+    except httpx.HTTPError as exc:
         raise ProviderError(f"{name}: {type(exc).__name__}") from exc
 
 

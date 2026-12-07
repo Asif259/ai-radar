@@ -86,13 +86,13 @@ def test_app_default_date_range_ends_utc_today(app, monkeypatch):
 def test_app_refresh_shows_new_categories_and_results(app, monkeypatch):
     from intel import collect
 
-    def fake_run(conn, cfg, env, names=None, client=None):
+    def fake_run(conn, cfg, env, names=None, client=None, **kw):
         seed(app)
         return {"rss": {"ok": True, "items": 3, "error": None, "skipped": False}}
 
     monkeypatch.setattr(collect, "run", fake_run)
     at = AppTest.from_file(APP).run(timeout=30)
-    at.button[0].click().run(timeout=30)
+    at.button(key="refresh").click().run(timeout=30)
     assert not at.exception
     assert "agents" in at.multiselect(key="categories").options
     assert any("3 items" in m.value for m in at.markdown)
@@ -111,3 +111,42 @@ def test_app_fastest_growing_table(app):
     assert not at.exception
     growing = next(d.value for d in at.dataframe if "Gain" in d.value.columns)
     assert list(growing["Title"]) == ["fast repo"] and list(growing["Gain"]) == [60]
+
+
+def test_app_never_sends_saved_keys_to_browser(app, tmp_path, monkeypatch):
+    from aiengine import ProviderStore
+    path = tmp_path / "providers.json"
+    monkeypatch.setenv("INTEL_PROVIDERS", str(path))
+    ProviderStore(path).upsert({"id": "g", "kind": "gemini", "label": "Gemini", "api_key": "SECRET-XYZ-123",
+                                "model": "m", "enabled": True})
+    seed(app)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.button(key="ai_providers").click().run(timeout=30)
+    assert not at.exception
+    page = everything_sent(at)
+    assert "Gemini" in page  # the dialog rendered the provider row
+    assert "SECRET-XYZ" not in page
+
+
+def everything_sent(at) -> str:
+    """Raw data of every element on the page: what the browser would receive."""
+    out, stack = [], [at._tree]
+    while stack:
+        node = stack.pop()
+        out.append(str(getattr(node, "proto", "")))
+        stack.extend(getattr(node, "children", {}).values())
+    return "".join(out)
+
+
+def test_provider_test_button_shows_result(app, tmp_path, monkeypatch):
+    from aiengine import ProviderStore
+    path = tmp_path / "providers.json"
+    monkeypatch.setenv("INTEL_PROVIDERS", str(path))
+    ProviderStore(path).upsert({"id": "o", "kind": "openai_compat", "label": "Local", "model": "m",
+                                "base_url": "http://127.0.0.1:9/v1", "enabled": False})
+    seed(app)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.button(key="ai_providers").click().run(timeout=30)
+    at.button(key="test_o").click().run(timeout=30)
+    assert not at.exception
+    assert any("openai_compat" in e.value for e in at.error)

@@ -11,7 +11,9 @@ Design: `docs/superpowers/specs/2026-12-07-data-intelligence-dashboard-design.md
 - Collectors: `httpx` for APIs, `feedparser` for RSS.
 - Dashboard: Streamlit with its built-in charts. Use the `developing-with-streamlit` skill for any Streamlit work.
 - Config: `config.toml`, read with stdlib `tomllib`. Holds the topic, queries, subreddits, feeds and category keywords.
-- Secrets: `.env` (git-ignored), loaded with `uv run --env-file .env`. Never commit keys and never print them.
+- Secrets, two stores, both git-ignored: `.env` for collector keys (loaded with `uv run --env-file .env`), and `data/providers.json` (0600) for AI provider keys, managed in the dashboard's "AI providers" dialog. Never commit, print or render keys; UI code reads `ProviderStore.public()` only.
+- AI: `aiengine/` is a portable multi-provider engine (Gemini, Claude, OpenAI-compatible incl. Ollama/LM Studio) with failover. It must not import `intel`. Docs: `docs/multi-provider-ai-engine.md`. `intel/enrich.py` uses it to summarize, categorize and rate items.
+- The dashboard binds to localhost (`.streamlit/config.toml`) because it can save keys. Keep it that way.
 
 ## Commands
 
@@ -29,6 +31,6 @@ scripts/schedule.sh install 08:00 | remove | status     # daily collection via l
 - Every source maps into the one `items` table. Source-specific fields go in the `extra` JSON column, not new columns.
 - Upsert on `(source, source_id)`. Re-running a collector must never create duplicates.
 - A source with missing keys or a failed request is skipped and logged in `runs`. It must not stop the other sources.
-- Quality score and category are computed in `intel/scoring.py` and `intel/categorize.py`, never inside a collector.
+- Quality score and category are computed in `intel/scoring.py` and `intel/categorize.py`, never inside a collector. An AI category, when present, wins over keyword rules; an AI rating blends into the score (0.5 popularity, 0.2 freshness, 0.3 rating).
 - Test normalizers against saved sample API responses in `tests/fixtures/`. Tests never call live APIs.
 - Respect API quotas: YouTube search costs 100 units of a 10,000/day default. Keep query counts in `config.toml` small.

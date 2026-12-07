@@ -6,12 +6,15 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import streamlit as st
 
+from aiengine import Engine, ProviderStore
 from intel import collect, config, db, scoring
+from intel.provider_ui import enabled_summary, providers_dialog
 from intel.trends import rising_terms
 
 DB_PATH = str(config.db_path())
 SOURCES = ["github", "youtube", "rss", "reddit"]
-SOURCE_LABELS = {"github": "GitHub", "youtube": "YouTube", "rss": "Newsletters", "reddit": "Reddit"}
+SOURCE_LABELS = {"github": "GitHub", "youtube": "YouTube", "rss": "Newsletters", "reddit": "Reddit",
+                 "ai": "AI summaries"}
 BANDS = ["High", "Medium", "Low"]
 
 st.set_page_config(page_title="AI tools intelligence", page_icon=":material/insights:", layout="wide")
@@ -57,9 +60,15 @@ with st.sidebar:
     since, until = (dates[0], dates[-1]) if dates else (None, None)
 
     st.divider()
-    if st.button("Refresh data", icon=":material/refresh:", width="stretch"):
-        with st.spinner("Collecting…"):
-            st.session_state.last_refresh = collect.run(conn, config.load(), os.environ)
+    if st.button("AI providers", icon=":material/smart_toy:", width="stretch", key="ai_providers"):
+        providers_dialog()
+    st.caption(f"AI summaries: {enabled_summary()}")
+    if st.button("Refresh data", icon=":material/refresh:", width="stretch", key="refresh"):
+        with st.spinner("Collecting… (AI summaries can take a few minutes on local models)"):
+            engine = Engine(ProviderStore(config.providers_path()).load())
+            # Smaller AI batch here than the daily job, so the page doesn't block for long.
+            st.session_state.last_refresh = collect.run(conn, config.load(), os.environ, engine=engine,
+                                                        ai_limit=45)
         st.cache_data.clear()
         st.rerun()  # redraw everything, incl. the category list above, from the new data
     if results := st.session_state.get("last_refresh"):
@@ -89,7 +98,8 @@ if df.empty:
     st.stop()
 
 # ---- KPI row ----
-runs = [r for r in db.last_runs(conn) if not r["skipped"]]  # skipped = no API key, not a failure
+# Collectors only; skipped = no API key, not a failure.
+runs = [r for r in db.last_runs(conn) if not r["skipped"] and r["source"] != "ai"]
 week_ago = pd.Timestamp(datetime.now(timezone.utc) - timedelta(days=7))
 last_run = max((r["finished_at"] for r in runs), default=None)
 with st.container(horizontal=True):
@@ -195,15 +205,17 @@ with st.container(border=True):
 with st.container(border=True):
     st.markdown("**Items**")
     table = df.sort_values("published", ascending=False)[
-        ["title", "url", "source_label", "category", "quality_score", "published"]
-    ].rename(columns={"title": "Title", "url": "Link", "source_label": "Source", "category": "Category",
-                      "quality_score": "Score", "published": "Published"})
+        ["title", "ai_summary", "url", "source_label", "category", "quality_score", "ai_rating", "published"]
+    ].rename(columns={"title": "Title", "ai_summary": "AI summary", "url": "Link", "source_label": "Source",
+                      "category": "Category", "quality_score": "Score", "ai_rating": "AI rating",
+                      "published": "Published"})
     st.dataframe(
         table,
         hide_index=True,
         column_config={
             "Link": st.column_config.LinkColumn(display_text="Open"),
             "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.0f"),
+            "AI rating": st.column_config.NumberColumn(format="%d / 10"),
             "Published": st.column_config.DatetimeColumn(format="MMM D, YYYY"),
         },
     )
