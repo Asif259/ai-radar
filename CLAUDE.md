@@ -28,6 +28,7 @@ scripts/schedule.sh install 08:00 | remove | status     # daily collection via l
 
 ## Rules
 
+- End the page with `stop()`, never bare `st.stop()`, so the creator footer always renders.
 - Collectors stay separate from the dashboard. A collector only fetches, normalizes to the shared item shape, and upserts. The dashboard only reads.
 - Every source maps into the one `items` table. Source-specific fields go in the `extra` JSON column, not new columns.
 - Upsert on `(source, source_id)`. Re-running a collector must never create duplicates.

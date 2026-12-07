@@ -21,15 +21,28 @@ BANDS = ["High", "Medium", "Low"]
 st.set_page_config(page_title="AI tools intelligence", page_icon=":material/insights:", layout="wide")
 
 
+def footer():
+    """Creator credit. Every way the page can end must call this."""
+    st.divider()
+    with st.container(horizontal_alignment="center"):
+        st.caption("Designed & built by [Ashraful Asif](https://ashrafulasif.vercel.app)",
+                   width="content", text_alignment="center")
+
+
+def stop():
+    footer()
+    st.stop()
+
+
 # Before anything renders: only this dashboard's own page may drive it.
 if not origin_allowed(st.context.headers.get("Origin"), st.get_option("server.port")):
     st.error("Open the dashboard at http://localhost, not through another page.")
-    st.stop()
+    stop()
 
 if (expected := os.environ.get("DASHBOARD_PASSWORD")) and not st.session_state.get("signed_in"):
     given = st.text_input("Dashboard password", type="password", key="password")
     if not password_ok(given, expected):
-        st.stop()
+        stop()
     st.session_state.signed_in = True
     st.rerun()
 
@@ -104,12 +117,12 @@ df = load(DB_PATH, tuple(sources or ()), tuple(categories or ()),
 if conn.execute("SELECT count(*) FROM items").fetchone()[0] == 0:
     st.info("Click **Refresh data** in the sidebar, or run `uv run python -m intel.collect`.",
             title="No data yet")
-    st.stop()
+    stop()
 
 if df.empty:
     st.info("No items match these filters. Try clearing the search or widening the dates.",
             title="Nothing found")
-    st.stop()
+    stop()
 
 # ---- KPI row ----
 # Collectors only; skipped = no API key, not a failure.
@@ -233,3 +246,5 @@ with st.container(border=True):
             "Published": st.column_config.DatetimeColumn(format="MMM D, YYYY"),
         },
     )
+
+footer()
