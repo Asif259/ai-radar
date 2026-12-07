@@ -1,0 +1,7 @@
+{
+  "kind": "youtube#videoListResponse",
+  "items": [
+    {"id": "vid1", "statistics": {"viewCount": "152000", "likeCount": "4100", "commentCount": "230"}},
+    {"id": "vid2", "statistics": {"viewCount": "830"}}
+  ]
+}

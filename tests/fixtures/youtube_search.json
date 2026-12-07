@@ -1,0 +1,25 @@
+{
+  "kind": "youtube#searchListResponse",
+  "items": [
+    {
+      "id": {"kind": "youtube#video", "videoId": "vid1"},
+      "snippet": {
+        "publishedAt": "2026-11-28T15:00:00Z",
+        "channelId": "chan1",
+        "title": "Claude Code &amp; MCP in 10 minutes",
+        "description": "Set up agents fast",
+        "channelTitle": "AI Explained"
+      }
+    },
+    {
+      "id": {"kind": "youtube#video", "videoId": "vid2"},
+      "snippet": {
+        "publishedAt": "2026-12-03T09:30:00Z",
+        "channelId": "chan2",
+        "title": "Local LLM on a laptop",
+        "description": "",
+        "channelTitle": "Tiny Channel"
+      }
+    }
+  ]
+}

@@ -13,9 +13,9 @@ import httpx
 
 from intel import config, db, scoring
 from intel.categorize import categorize
-from intel.sources import SourceSkipped, github, rss
+from intel.sources import SourceSkipped, github, rss, youtube
 
-SOURCES = {m.NAME: m for m in (rss, github)}
+SOURCES = {m.NAME: m for m in (rss, github, youtube)}
 WINDOW_DAYS = 30
 
 
