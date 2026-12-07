@@ -11,7 +11,8 @@ from typing import Mapping
 
 import httpx
 
-from intel import config, db
+from intel import config, db, scoring
+from intel.categorize import categorize
 from intel.sources import SourceSkipped, github, rss
 
 SOURCES = {m.NAME: m for m in (rss, github)}
@@ -19,7 +20,14 @@ WINDOW_DAYS = 30
 
 
 def recompute(conn, cfg: dict) -> None:
-    """Recompute category and quality for every item (filled in by scoring step)."""
+    """Recompute category and quality for every item; percentiles shift as new items arrive."""
+    items = db.all_items(conn)
+    scores = scoring.score_all(items, datetime.now(timezone.utc))
+    rules = cfg.get("categories", {})
+    db.set_derived(conn, [
+        (i["id"], categorize(f"{i['title']} {i['description'] or ''}", rules), scores[i["id"]])
+        for i in items
+    ])
 
 
 def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,

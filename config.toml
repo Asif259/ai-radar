@@ -60,7 +60,7 @@ weight = 55
 # First matching category wins (order matters). Keywords are case-insensitive substrings.
 [categories]
 "agents" = ["agent", "agentic", "autonomous", "multi-agent", "mcp", "tool use", "computer use"]
-"coding assistants" = ["coding", "code assistant", "copilot", "cursor", "claude code", "ide", "code review", "codegen"]
+"coding assistants" = ["coding", "code assistant", "copilot", "cursor", "claude code", "vscode", "code review", "codegen"]
 "RAG & search" = ["rag", "retrieval", "vector", "embedding", "semantic search", "knowledge base"]
 "LLM frameworks" = ["langchain", "llamaindex", "framework", "sdk", "orchestration", "pipeline", "dspy"]
 "local & open models" = ["local", "ollama", "llama", "gguf", "open-weight", "open source model", "quantiz", "mistral", "qwen", "deepseek"]
