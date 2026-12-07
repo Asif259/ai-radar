@@ -64,3 +64,15 @@ def test_rss_all_feeds_failing_raises():
             assert "2 of 2 feeds failed" in str(exc)
         else:
             raise AssertionError("expected RuntimeError")
+
+
+def test_strip_html_no_double_unescape_and_drops_script_style():
+    assert strip_html("&amp;lt;b&amp;gt;") == "&lt;b&gt;"
+    assert strip_html("<style>p{}</style><script>x()</script>hi") == "hi"
+
+
+def test_plain_text_keeps_tag_like_words():
+    from intel.text import plain_text
+    assert plain_text("C++ <vector> tutorial") == "C++ <vector> tutorial"
+    assert plain_text("Claude &amp; MCP\n  fast") == "Claude & MCP fast"
+    assert plain_text("  ") is None and plain_text(None) is None

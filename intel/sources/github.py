@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 
 import httpx
 
-from intel.text import strip_html
+from intel.text import plain_text
 
 NAME = "github"
 URL = "https://api.github.com/search/repositories"
@@ -18,7 +18,7 @@ def normalize(raw: dict, cfg: dict) -> list[dict]:
             "title": r["full_name"],
             "url": r["html_url"],
             "author": (r.get("owner") or {}).get("login"),
-            "description": strip_html(r.get("description")),
+            "description": plain_text(r.get("description")),
             # Date = last push, so long-running tools count as long as they are still updated.
             "published_at": datetime.fromisoformat(r.get("pushed_at") or r["created_at"]).isoformat(),
             "engagement": r.get("stargazers_count"),

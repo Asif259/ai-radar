@@ -72,3 +72,19 @@ def test_collect_only_named_sources(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "t.db")
     collect.run(conn, {}, {}, names=["b"])
     assert called == ["b"]
+
+
+def test_collect_bad_date_drops_item_not_source(tmp_path, monkeypatch):
+    bad = good_item("bad")
+    bad["published_at"] = "not a date"
+    monkeypatch.setattr(collect, "SOURCES", {"good": fake("good", lambda c, e, cl: [good_item("ok"), bad])})
+    conn = db.connect(tmp_path / "t.db")
+    res = collect.run(conn, {}, {})
+    assert res["good"]["ok"] is True and res["good"]["items"] == 1
+
+
+def test_paths_do_not_depend_on_working_directory(tmp_path, monkeypatch):
+    from intel import config
+    monkeypatch.chdir(tmp_path)
+    assert config.load()["topic"]["name"] == "AI tools"
+    assert config.db_path().is_absolute()

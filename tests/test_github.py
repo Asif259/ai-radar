@@ -16,7 +16,7 @@ def test_github_normalize_fields():
         "title": "acme/agent-kit",
         "url": "https://github.com/acme/agent-kit",
         "author": "acme",
-        "description": "Build agents fast",
+        "description": "Build <b>agents</b> fast",  # plain text: kept as written
         "published_at": "2026-12-06T08:00:00+00:00",  # last push: tracks active repos
         "engagement": 1234,
         "extra": {"forks": 56, "language": "Python", "topics": ["llm", "ai-agents"],
@@ -81,3 +81,8 @@ def test_github_all_queries_failing_raises():
 def test_github_missing_pushed_at_falls_back_to_created():
     raw = {"items": [{**RAW["items"][1], "pushed_at": None}]}
     assert github.normalize(raw, {})[0]["published_at"] == "2026-12-01T00:00:00+00:00"
+
+
+def test_github_description_keeps_angle_brackets():
+    raw = {"items": [{**RAW["items"][0], "description": "Using <T> generics in C++ <vector>"}]}
+    assert github.normalize(raw, {})[0]["description"] == "Using <T> generics in C++ <vector>"

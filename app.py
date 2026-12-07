@@ -1,7 +1,7 @@
 """Dashboard: reads the SQLite store only; collection runs through intel.collect."""
 
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import streamlit as st
@@ -9,7 +9,7 @@ import streamlit as st
 from intel import collect, config, db, scoring
 from intel.trends import rising_terms
 
-DB_PATH = os.environ.get("INTEL_DB", "data/intel.db")
+DB_PATH = str(config.db_path())
 SOURCES = ["github", "youtube", "rss", "reddit"]
 SOURCE_LABELS = {"github": "GitHub", "youtube": "YouTube", "rss": "Newsletters", "reddit": "Reddit"}
 BANDS = ["High", "Medium", "Low"]
@@ -50,7 +50,7 @@ with st.sidebar:
     sources = st.pills("Source", SOURCES, selection_mode="multi", key="sources",
                        format_func=lambda s: SOURCE_LABELS[s])
     categories = st.multiselect("Category", all_categories(DB_PATH), key="categories")
-    today = date.today()
+    today = datetime.now(timezone.utc).date()  # stored dates are UTC
     picked = st.date_input("Published", value=(today - timedelta(days=30), today), key="dates")
     # While a range is half-picked, date_input returns one date: treat it as a single day.
     dates = list(picked) if isinstance(picked, (tuple, list)) else [picked]
@@ -58,18 +58,20 @@ with st.sidebar:
 
     st.divider()
     if st.button("Refresh data", icon=":material/refresh:", width="stretch"):
-        with st.status("Collecting…", expanded=True) as status:
-            results = collect.run(conn, config.load(), os.environ)
+        with st.spinner("Collecting…"):
+            st.session_state.last_refresh = collect.run(conn, config.load(), os.environ)
+        st.cache_data.clear()
+        st.rerun()  # redraw everything, incl. the category list above, from the new data
+    if results := st.session_state.get("last_refresh"):
+        with st.expander("Last refresh", expanded=True):
             for name, r in results.items():
                 label = SOURCE_LABELS.get(name, name)
                 if r["skipped"]:
-                    st.write(f":gray[:material/block:] {label}: skipped ({r['error']})")
+                    st.markdown(f":gray[:material/block:] {label}: skipped ({r['error']})")
                 elif r["ok"]:
-                    st.write(f":green[:material/check:] {label}: {r['items']} items")
+                    st.markdown(f":green[:material/check:] {label}: {r['items']} items")
                 else:
-                    st.write(f":red[:material/error:] {label}: {r['error']}")
-            status.update(label="Collection finished", state="complete")
-        st.cache_data.clear()
+                    st.markdown(f":red[:material/error:] {label}: {r['error']}")
 
 st.title("AI tools intelligence", anchor=False)
 

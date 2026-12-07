@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from intel.sources import SourceSkipped
-from intel.text import strip_html
+from intel.text import plain_text
 
 NAME = "youtube"
 API = "https://www.googleapis.com/youtube/v3"
@@ -27,10 +27,10 @@ def normalize(search: dict, videos: dict, cfg: dict) -> list[dict]:
         out.append({
             "source": NAME,
             "source_id": vid,
-            "title": strip_html(s["title"]) or s["title"],
+            "title": plain_text(s["title"]) or s["title"],
             "url": f"https://www.youtube.com/watch?v={vid}",
             "author": s.get("channelTitle"),
-            "description": strip_html(s.get("description")),
+            "description": plain_text(s.get("description")),
             "published_at": datetime.fromisoformat(s["publishedAt"]).isoformat(),
             "engagement": _int(st.get("viewCount")),
             "extra": {"channel_id": s.get("channelId"), "likes": _int(st.get("likeCount")),

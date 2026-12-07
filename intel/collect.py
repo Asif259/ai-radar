@@ -19,6 +19,15 @@ SOURCES = {m.NAME: m for m in (rss, github, youtube, reddit)}
 WINDOW_DAYS = 30
 
 
+def _recent(item: dict, cutoff: datetime) -> bool:
+    """In the collection window; an unreadable date drops only that item, not the whole source."""
+    try:
+        return datetime.fromisoformat(item["published_at"]) >= cutoff
+    except (TypeError, ValueError):
+        logging.getLogger(__name__).warning("bad date %r on %s", item.get("published_at"), item.get("url"))
+        return False
+
+
 def recompute(conn, cfg: dict) -> None:
     """Recompute category and quality for every item; percentiles shift as new items arrive."""
     items = db.all_items(conn)
@@ -43,8 +52,7 @@ def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,
             started = db.now_iso()
             res = {"ok": False, "items": 0, "error": None, "skipped": False}
             try:
-                items = [i for i in mod.fetch(cfg, env, client)
-                         if datetime.fromisoformat(i["published_at"]) >= cutoff]
+                items = [i for i in mod.fetch(cfg, env, client) if _recent(i, cutoff)]
                 res["items"] = db.upsert_items(conn, items)
                 res["ok"] = True
             except SourceSkipped as exc:
@@ -66,7 +74,7 @@ def main(argv: list[str]) -> int:
     if unknown:
         print(f"unknown source(s): {', '.join(unknown)}; choose from {', '.join(SOURCES)}")
         return 2
-    conn = db.connect(os.environ.get("INTEL_DB", "data/intel.db"))
+    conn = db.connect(config.db_path())
     results = run(conn, config.load(), os.environ, argv or None)
     for name, r in results.items():
         status = "skipped" if r["skipped"] else ("ok" if r["ok"] else "FAILED")

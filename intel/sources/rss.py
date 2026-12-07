@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import feedparser
 import httpx
 
-from intel.text import strip_html
+from intel.text import plain_text, strip_html
 
 NAME = "rss"
 log = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ def normalize(parsed, cfg: dict, feed: dict) -> list[dict]:
         out.append({
             "source": NAME,
             "source_id": sid,
-            "title": strip_html(e.get("title")) or e.get("title"),
+            "title": plain_text(e.get("title")) or e.get("title"),
             "url": e.get("link") or sid,
             "author": e.get("author") or feed["name"],
             "description": strip_html(e.get("summary")),

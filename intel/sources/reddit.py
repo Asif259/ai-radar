@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import httpx
 
 from intel.sources import SourceSkipped
-from intel.text import strip_html
+from intel.text import plain_text
 
 NAME = "reddit"
 USER_AGENT = "script:intel-dashboard:0.1 (personal research dashboard)"
@@ -23,10 +23,10 @@ def normalize(listing: dict, cfg: dict) -> list[dict]:
         out.append({
             "source": NAME,
             "source_id": d["id"],
-            "title": strip_html(d.get("title")) or d.get("title", ""),
+            "title": plain_text(d.get("title")) or d.get("title", ""),
             "url": "https://www.reddit.com" + d["permalink"],
             "author": d.get("author"),
-            "description": strip_html(d.get("selftext")),
+            "description": plain_text(d.get("selftext")),
             "published_at": datetime.fromtimestamp(d["created_utc"], timezone.utc).isoformat(),
             "engagement": d.get("score"),
             "extra": {"subreddit": d.get("subreddit"), "num_comments": d.get("num_comments"),

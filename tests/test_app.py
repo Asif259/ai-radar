@@ -69,3 +69,30 @@ def test_app_sources_ok_ignores_skipped(app):
     at = AppTest.from_file(APP).run(timeout=30)
     ok = next(m for m in at.metric if m.label == "Sources ok")
     assert ok.value == "1 / 1"
+
+
+def test_app_default_date_range_ends_utc_today(app, monkeypatch):
+    import time
+    monkeypatch.setenv("TZ", "Etc/GMT+12")  # UTC-12: local date is usually a day behind UTC
+    time.tzset()
+    try:
+        at = AppTest.from_file(APP).run(timeout=30)
+        assert at.date_input(key="dates").value[1] == datetime.now(timezone.utc).date()
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_app_refresh_shows_new_categories_and_results(app, monkeypatch):
+    from intel import collect
+
+    def fake_run(conn, cfg, env, names=None, client=None):
+        seed(app)
+        return {"rss": {"ok": True, "items": 3, "error": None, "skipped": False}}
+
+    monkeypatch.setattr(collect, "run", fake_run)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.button[0].click().run(timeout=30)
+    assert not at.exception
+    assert "agents" in at.multiselect(key="categories").options
+    assert any("3 items" in m.value for m in at.markdown)

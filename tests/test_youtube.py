@@ -64,3 +64,9 @@ def test_youtube_error_does_not_leak_key():
             youtube.fetch({"youtube": {"queries": ["x"]}}, {"YOUTUBE_API_KEY": "SECRET123"}, client)
     assert "SECRET123" not in str(exc.value)
     assert "403" in str(exc.value)
+
+
+def test_youtube_title_keeps_angle_brackets():
+    s = json.loads(json.dumps(SEARCH))
+    s["items"][0]["snippet"]["title"] = "C++ &lt;vector&gt; explained"
+    assert youtube.normalize(s, VIDEOS, {})[0]["title"] == "C++ <vector> explained"
