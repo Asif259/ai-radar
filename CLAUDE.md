@@ -20,6 +20,7 @@ uv run --env-file .env python -m intel.collect          # run all enabled collec
 uv run --env-file .env python -m intel.collect github   # run one source
 uv run streamlit run app.py                             # open dashboard
 uv run pytest                                           # tests
+scripts/schedule.sh install 08:00 | remove | status     # daily collection via launchd; log in data/collect.log
 ```
 
 ## Rules
