@@ -1,20 +1,159 @@
-import os
+"""Dashboard: reads the SQLite store only; collection runs through intel.collect."""
 
+import os
+from datetime import date, datetime, timedelta, timezone
+
+import pandas as pd
 import streamlit as st
 
-from intel import db
+from intel import collect, config, db, scoring
 
-st.set_page_config(page_title="AI tools intelligence", layout="wide")
-st.title("AI tools intelligence")
+DB_PATH = os.environ.get("INTEL_DB", "data/intel.db")
+SOURCES = ["github", "youtube", "rss", "reddit"]
+SOURCE_LABELS = {"github": "GitHub", "youtube": "YouTube", "rss": "Newsletters", "reddit": "Reddit"}
+BANDS = ["High", "Medium", "Low"]
 
-conn = db.connect(os.environ.get("INTEL_DB", "data/intel.db"))
-items = db.query_items(conn)
+st.set_page_config(page_title="AI tools intelligence", page_icon=":material/insights:", layout="wide")
 
-if not items:
-    st.info("No data yet. Run `uv run python -m intel.collect` to collect items.", title="Empty database")
-else:
+
+@st.cache_resource
+def get_conn(path: str):
+    return db.connect(path)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load(path: str, sources: tuple, categories: tuple, since: str, until: str, search: str) -> pd.DataFrame:
+    rows = db.query_items(get_conn(path), sources=list(sources) or None, categories=list(categories) or None,
+                          since=since, until=until, search=search or None, limit=100_000)
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    df["published"] = pd.to_datetime(df["published_at"], utc=True, format="ISO8601")
+    df["band"] = df["quality_score"].fillna(0).map(scoring.band)
+    df["source_label"] = df["source"].map(SOURCE_LABELS).fillna(df["source"])
+    return df
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def all_categories(path: str) -> list[str]:
+    return [r[0] for r in get_conn(path).execute(
+        "SELECT DISTINCT category FROM items WHERE category IS NOT NULL ORDER BY category")]
+
+
+conn = get_conn(DB_PATH)
+
+# ---- sidebar: filters + refresh ----
+with st.sidebar:
+    st.header("Filters")
+    search = st.text_input("Search", key="search", placeholder="e.g. mcp, vector, agents")
+    sources = st.pills("Source", SOURCES, selection_mode="multi", key="sources",
+                       format_func=lambda s: SOURCE_LABELS[s])
+    categories = st.multiselect("Category", all_categories(DB_PATH), key="categories")
+    today = date.today()
+    picked = st.date_input("Published", value=(today - timedelta(days=30), today), key="dates")
+    # While a range is half-picked, date_input returns one date: treat it as a single day.
+    dates = list(picked) if isinstance(picked, (tuple, list)) else [picked]
+    since, until = (dates[0], dates[-1]) if dates else (None, None)
+
+    st.divider()
+    if st.button("Refresh data", icon=":material/refresh:", width="stretch"):
+        with st.status("Collecting…", expanded=True) as status:
+            results = collect.run(conn, config.load(), os.environ)
+            for name, r in results.items():
+                label = SOURCE_LABELS.get(name, name)
+                if r["skipped"]:
+                    st.write(f":gray[:material/block:] {label}: skipped ({r['error']})")
+                elif r["ok"]:
+                    st.write(f":green[:material/check:] {label}: {r['items']} items")
+                else:
+                    st.write(f":red[:material/error:] {label}: {r['error']}")
+            status.update(label="Collection finished", state="complete")
+        st.cache_data.clear()
+
+st.title("AI tools intelligence", anchor=False)
+
+df = load(DB_PATH, tuple(sources or ()), tuple(categories or ()),
+          str(since) if since else "", str(until) if until else "", search or "")
+
+if conn.execute("SELECT count(*) FROM items").fetchone()[0] == 0:
+    st.info("Click **Refresh data** in the sidebar, or run `uv run python -m intel.collect`.",
+            title="No data yet")
+    st.stop()
+
+if df.empty:
+    st.info("No items match these filters. Try clearing the search or widening the dates.",
+            title="Nothing found")
+    st.stop()
+
+# ---- KPI row ----
+runs = db.last_runs(conn)
+week_ago = pd.Timestamp(datetime.now(timezone.utc) - timedelta(days=7))
+last_run = max((r["finished_at"] for r in runs), default=None)
+with st.container(horizontal=True):
+    st.metric("Items", f"{len(df):,}", border=True)
+    st.metric("New this week", f"{int((df['published'] >= week_ago).sum()):,}", border=True)
+    st.metric("Sources ok", f"{sum(r['ok'] for r in runs)} / {len(runs)}", border=True,
+              help="Result of each source's most recent run")
+    st.metric("Last run", pd.Timestamp(last_run).strftime("%b %d, %H:%M UTC") if last_run else "never",
+              border=True)
+
+# ---- charts row ----
+left, right = st.columns(2)
+with left, st.container(border=True):
+    st.markdown("**Items by source**")
+    by_source = df.groupby("source_label").size().rename("items").reset_index()
+    st.echarts_chart({
+        "tooltip": {"trigger": "axis"},
+        "dataset": {"source": by_source},
+        "xAxis": {"type": "category"},
+        "yAxis": {},
+        "series": [{"type": "bar", "encode": {"x": "source_label", "y": "items"}}],
+    }, height=300, alt="Number of items collected from each source")
+
+with right, st.container(border=True):
+    st.markdown("**Quality by source**")
+    bands = (df.pivot_table(index="source_label", columns="band", values="id", aggfunc="count", fill_value=0)
+             .reindex(columns=BANDS, fill_value=0).reset_index())
+    st.echarts_chart({
+        "legend": {},
+        "tooltip": {"trigger": "axis"},
+        "dataset": {"source": bands},
+        "xAxis": {"type": "category"},
+        "yAxis": {},
+        "series": [{"type": "bar", "stack": "q", "name": b, "encode": {"x": "source_label", "y": b}}
+                   for b in BANDS],
+    }, height=300, alt="High, medium and low quality items per source")
+
+with st.container(border=True):
+    st.markdown("**New items per day**")
+    daily = (df.assign(day=df["published"].dt.strftime("%Y-%m-%d"))
+             .pivot_table(index="day", columns="source_label", values="id", aggfunc="count", fill_value=0)
+             .sort_index().reset_index())
+    st.echarts_chart({
+        "legend": {},
+        "tooltip": {"trigger": "axis"},
+        "dataset": {"source": daily},
+        "xAxis": {"type": "category"},
+        "yAxis": {},
+        "series": [{"type": "line", "name": c, "showSymbol": False, "encode": {"x": "day", "y": c}}
+                   for c in daily.columns[1:]],
+    }, height=300, alt="Timeline of new items published per day by source")
+
+trending_slot = st.container(border=True)  # filled by the trending-topics section
+
+# ---- results table ----
+with st.container(border=True):
+    st.markdown("**Items**")
+    table = df.sort_values("published", ascending=False)[
+        ["title", "url", "source_label", "category", "quality_score", "published"]
+    ].rename(columns={"title": "Title", "url": "Link", "source_label": "Source", "category": "Category",
+                      "quality_score": "Score", "published": "Published"})
     st.dataframe(
-        [{k: i[k] for k in ("title", "source", "published_at", "url")} for i in items],
-        column_config={"url": st.column_config.LinkColumn("Link", display_text="Open")},
+        table,
         hide_index=True,
+        column_config={
+            "Link": st.column_config.LinkColumn(display_text="Open"),
+            "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.0f"),
+            "Published": st.column_config.DatetimeColumn(format="MMM D, YYYY"),
+        },
     )

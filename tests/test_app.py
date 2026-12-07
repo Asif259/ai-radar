@@ -1,0 +1,61 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from intel import db
+
+APP = str(Path(__file__).parent.parent / "app.py")
+
+
+def seed(path):
+    now = datetime.now(timezone.utc)
+    conn = db.connect(path)
+    db.upsert_items(conn, [
+        {"source": s, "source_id": str(n), "title": t, "url": f"https://x/{n}", "author": None,
+         "description": None, "published_at": (now - timedelta(days=n)).isoformat(),
+         "engagement": e, "extra": {}}
+        for n, (s, t, e) in enumerate([
+            ("github", "vector database for agents", 100),
+            ("rss", "weekly newsletter", None),
+            ("youtube", "local llm setup", 5000),
+        ])
+    ])
+    db.set_derived(conn, [(i["id"], "agents", 75.0) for i in db.all_items(conn)])
+    db.log_run(conn, "rss", "2026-12-07T00:00:00+00:00", "2026-12-07T00:01:00+00:00", True, 1, None)
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("INTEL_DB", str(tmp_path / "t.db"))
+    return tmp_path / "t.db"
+
+
+def test_app_empty_db_renders(app):
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert not at.exception
+    assert len(at.info) == 1
+
+
+def test_app_with_items_renders_table(app):
+    seed(app)
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert not at.exception
+    assert len(at.dataframe[0].value) == 3
+
+
+def test_app_search_filters(app):
+    seed(app)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.text_input(key="search").input("vector").run(timeout=30)
+    assert not at.exception
+    assert list(at.dataframe[0].value["Title"]) == ["vector database for agents"]
+
+
+def test_app_search_no_match_shows_message(app):
+    seed(app)
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.text_input(key="search").input('"zzz').run(timeout=30)
+    assert not at.exception
+    assert len(at.info) == 1
