@@ -7,9 +7,10 @@ import pandas as pd
 import streamlit as st
 
 from aiengine import Engine, ProviderStore
-from intel import collect, config, db, scoring
+from intel import collect, config, db, enrich, scoring
 from intel.guard import origin_allowed, password_ok
 from intel.provider_ui import enabled_summary, providers_dialog
+from intel.provider_ui import engine as visitor_engine
 from intel.trends import rising_terms
 
 DB_PATH = str(config.db_path())
@@ -98,11 +99,14 @@ with st.sidebar:
     dates = list(picked) if isinstance(picked, (tuple, list)) else [picked]
     since, until = (dates[0], dates[-1]) if dates else (None, None)
 
+    st.divider()
+    if st.button("AI providers", icon=":material/smart_toy:", width="stretch", key="ai_providers"):
+        providers_dialog()
+    st.caption(f"AI summaries: {enabled_summary()}")
+    summarize = PUBLIC and st.button("Summarize 10 newest", icon=":material/auto_awesome:", width="stretch",
+                                     key="summarize", disabled=enabled_summary() == "none enabled",
+                                     help="Uses your own AI provider. Results are visible only to you.")
     if not PUBLIC:
-        st.divider()
-        if st.button("AI providers", icon=":material/smart_toy:", width="stretch", key="ai_providers"):
-            providers_dialog()
-        st.caption(f"AI summaries: {enabled_summary()}")
         if st.button("Refresh data", icon=":material/refresh:", width="stretch", key="refresh"):
             with st.spinner("Collecting… (AI summaries can take a few minutes on local models)"):
                 engine = Engine(ProviderStore(config.providers_path()).load())
@@ -137,6 +141,23 @@ if df.empty:
     st.info("No items match these filters. Try clearing the search or widening the dates.",
             title="Nothing found")
     stop()
+
+# Hosted copy: summaries are made with the visitor's key and kept in their session only.
+if PUBLIC:
+    mine = st.session_state.setdefault("summaries", {})
+    if summarize:
+        newest = df.sort_values("published", ascending=False)
+        todo = newest[~newest["id"].isin(mine)].head(10)[["id", "source", "title", "description"]]
+        with st.spinner("Summarizing with your AI provider…"):
+            made, error = enrich.preview(todo.to_dict("records"), config.load(), visitor_engine())
+        mine.update(made)
+        if made:
+            st.success(f"Summarized {len(made)} items. See the Items tab.", icon=":material/check:")
+        if error:
+            st.error(error, icon=":material/error:")
+    if mine:
+        df["ai_summary"] = df["id"].map(lambda i: mine.get(i, (None, None))[0])
+        df["ai_rating"] = df["id"].map(lambda i: mine.get(i, (None, None))[1]).astype("Int64")
 
 # ---- KPI row ----
 # Collectors only; skipped = no API key, not a failure.

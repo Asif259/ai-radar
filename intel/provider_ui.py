@@ -3,6 +3,8 @@
 Keys never go to the browser: the UI only sees ProviderStore.public(), and the key field always starts empty.
 """
 
+import os
+
 import httpx
 import streamlit as st
 
@@ -10,8 +12,33 @@ from aiengine import PRESETS, Engine, NoProviderAvailable, ProviderError, Provid
 from intel import config
 
 
+# Hosted copy: only these fixed cloud addresses. A visitor-typed URL would let anyone make our server call it.
+PUBLIC_PRESETS = ["gemini", "anthropic", "openai", "openrouter", "groq", "deepseek"]
+
+
+def _public() -> bool:
+    return os.environ.get("INTEL_PUBLIC") == "1"
+
+
+class SessionStore(ProviderStore):
+    """Hosted copy: each visitor's providers live in their own session's memory, never on disk."""
+
+    def __init__(self):
+        super().__init__("unused")
+
+    def load(self) -> list[dict]:
+        return [dict(p) for p in st.session_state.get("providers", [])]
+
+    def save(self, providers: list[dict]) -> None:
+        st.session_state.providers = providers
+
+
 def _store() -> ProviderStore:
-    return ProviderStore(config.providers_path())
+    return SessionStore() if _public() else ProviderStore(config.providers_path())
+
+
+def engine() -> Engine:
+    return Engine(_store().load())
 
 
 def _models(cfg_id: str) -> list[str] | str:
@@ -90,19 +117,21 @@ def _provider_row(p: dict, first: bool, last: bool) -> None:
 
 
 def _add_form() -> None:
-    preset_id = st.selectbox("Provider", list(PRESETS), format_func=lambda k: PRESETS[k]["label"], key="new_preset")
+    choices = PUBLIC_PRESETS if _public() else list(PRESETS)
+    preset_id = st.selectbox("Provider", choices, format_func=lambda k: PRESETS[k]["label"], key="new_preset")
     preset = PRESETS[preset_id]
     with st.form("add_provider", clear_on_submit=True, border=False):
         label = st.text_input("Name", value=preset["label"])
         base_url = (st.text_input("Base URL", value=preset.get("base_url", ""))
-                    if preset["kind"] == "openai_compat" else "")
-        help_key = ("Optional for Claude: without it, ANTHROPIC_API_KEY or `ant auth login` is used."
-                    if preset["kind"] == "anthropic" else None if preset["needs_key"] else "Local servers need none.")
+                    if preset["kind"] == "openai_compat" and not _public() else preset.get("base_url", ""))
+        needs_key = preset["needs_key"] or _public()  # never fall back to the server's own credentials
+        help_key = (None if _public() else "Optional for Claude: without it, ANTHROPIC_API_KEY or `ant auth login` is used."
+                    if preset["kind"] == "anthropic" else None if needs_key else "Local servers need none.")
         api_key = st.text_input("API key", type="password", help=help_key)
         if st.form_submit_button("Add provider", type="primary"):
             if preset["kind"] == "openai_compat" and not base_url:
                 st.error("Base URL is required.")
-            elif preset["needs_key"] and not api_key:
+            elif needs_key and not api_key.strip():
                 st.error("This provider needs an API key.")
             else:
                 _store().upsert({"kind": preset["kind"], "label": label, "base_url": base_url,
@@ -112,11 +141,15 @@ def _add_form() -> None:
 
 @st.dialog("AI providers", width="large")
 def providers_dialog() -> None:
+    where = ("Your key is held in the server's memory for this visit only, is sent only to that provider, "
+             "and is forgotten when you close or reload the page." if _public()
+             else "Keys stay on this Mac in data/providers.json.")
     st.caption("Tried top to bottom: if one fails (rate limit, bad key, timeout) it pauses for 5 minutes "
-               "and the next one answers. Keys stay on this Mac in data/providers.json.")
+               f"and the next one answers. {where}")
     items = _store().public()
     if not items:
-        st.info("No providers yet. Add one below: a free local model (Ollama, LM Studio) needs no key.")
+        st.info("No providers yet. Add one below with your own API key." if _public() else
+                "No providers yet. Add one below: a free local model (Ollama, LM Studio) needs no key.")
     for n, p in enumerate(items):
         _provider_row(p, first=n == 0, last=n == len(items) - 1)
     st.subheader("Add a provider", anchor=False)

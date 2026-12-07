@@ -165,7 +165,7 @@ No build or lint commands are configured.
 
 Live: https://ai-radar-black.vercel.app
 
-The hosted copy is read-only: no AI providers, no Refresh button, no AI summaries, and no growth history, because every deployment starts from a new database.
+The hosted copy never changes its data: no Refresh button and no growth history, because every deployment starts from a new database. Visitors can add their own cloud AI provider under **AI providers** and summarize the newest items. Their key is kept in server memory for that visit only, and the results are visible only to them.
 
 `scripts/deploy.sh` collects fresh data and deploys the committed files to Vercel. Run it after `vercel login`:
 

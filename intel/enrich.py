@@ -50,6 +50,31 @@ def max_tokens_for(n_items: int) -> int:
     return 2000 + 200 * n_items
 
 
+def _system(cfg: dict) -> tuple[str, list[str]]:
+    categories = list(cfg.get("categories", {})) + ["other"]
+    return SYSTEM.format(topic=cfg.get("topic", {}).get("name", "AI tools"),
+                         categories=", ".join(f'"{c}"' for c in categories)), categories
+
+
+def preview(rows: list[dict], cfg: dict, engine: Engine) -> tuple[dict[int, tuple[str, int]], str | None]:
+    """{id: (summary, rating)} for these items, without storing anything, and the last error if any.
+
+    The hosted copy uses this: one visitor's AI answers must never show up for another.
+    """
+    system, categories = _system(cfg)
+    out, error = {}, None
+    for row in rows:
+        try:
+            answer, _ = engine.complete_json(system, _prompt([row]), max_tokens=max_tokens_for(1))
+        except NoProviderAvailable as exc:
+            return out, str(exc)
+        except ContentError as exc:
+            error = str(exc)
+            continue
+        out.update({i: (summary, rating) for i, summary, _, rating in _valid(answer, {row["id"]}, set(categories))})
+    return out, error
+
+
 def enrich(conn, cfg: dict, engine: Engine, limit: int = 200, batch: int | None = None) -> dict:
     """Rate up to `limit` unrated items. Returns a run result like a collector's.
 
@@ -59,9 +84,7 @@ def enrich(conn, cfg: dict, engine: Engine, limit: int = 200, batch: int | None 
     batch = batch or max(1, int(cfg.get("ai", {}).get("batch", 1)))
     if not engine.has_providers:
         return {"ok": False, "items": 0, "error": "no AI provider enabled", "skipped": True}
-    categories = list(cfg.get("categories", {})) + ["other"]
-    system = SYSTEM.format(topic=cfg.get("topic", {}).get("name", "AI tools"),
-                           categories=", ".join(f'"{c}"' for c in categories))
+    system, categories = _system(cfg)
     rows, done, last_error = db.unrated(conn, limit, MAX_ATTEMPTS), 0, None
     for start in range(0, len(rows), batch):
         chunk = rows[start:start + batch]
