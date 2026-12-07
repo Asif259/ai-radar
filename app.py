@@ -166,6 +166,31 @@ with st.container(border=True):
                        for c in ("this week", "last week")],
         }, height=60 + 22 * len(rising) * 2, alt="Terms appearing most more often this week than last week")
 
+with st.container(border=True):
+    st.markdown("**Fastest growing**")
+    st.caption("Stars, views or upvotes gained in the last 7 days, ranked by % growth")
+    week_start = str((datetime.now(timezone.utc) - timedelta(days=7)).date())
+    g = pd.DataFrame(db.growth(conn, since=week_start))
+    if not g.empty:
+        g = g.merge(df[["id", "title", "url", "source_label"]], on="id")  # follow the sidebar filters
+        g = g[g["start"] >= 10]  # skip tiny bases where 1 -> 5 reads as +400%
+    if g.empty:
+        st.info("Needs at least two days of collection. The daily schedule fills this in.")
+    else:
+        g = g.assign(gain=g["end"] - g["start"], pct=(g["end"] - g["start"]) / g["start"])
+        st.dataframe(
+            g.sort_values("pct", ascending=False).head(15)[
+                ["title", "url", "source_label", "gain", "pct", "since"]
+            ].rename(columns={"title": "Title", "url": "Link", "source_label": "Source", "gain": "Gain",
+                              "pct": "Gain %", "since": "Since"}),
+            hide_index=True,
+            column_config={
+                "Link": st.column_config.LinkColumn(display_text="Open"),
+                "Gain": st.column_config.NumberColumn(format="compact"),
+                "Gain %": st.column_config.NumberColumn(format="percent"),
+            },
+        )
+
 # ---- results table ----
 with st.container(border=True):
     st.markdown("**Items**")

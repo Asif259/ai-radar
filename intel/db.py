@@ -48,6 +48,15 @@ CREATE TABLE IF NOT EXISTS runs (
   error       TEXT,
   skipped     INTEGER NOT NULL DEFAULT 0
 );
+
+-- One engagement reading per item per UTC day, to measure growth over time.
+CREATE TABLE IF NOT EXISTS snapshots (
+  source     TEXT NOT NULL,
+  source_id  TEXT NOT NULL,
+  day        TEXT NOT NULL,
+  engagement INTEGER NOT NULL,
+  PRIMARY KEY (source, source_id, day)
+);
 """
 
 
@@ -76,8 +85,10 @@ def _row(r: sqlite3.Row) -> dict:
     return d
 
 
-def upsert_items(conn: sqlite3.Connection, items: list[dict]) -> int:
+def upsert_items(conn: sqlite3.Connection, items: list[dict], day: str | None = None) -> int:
+    """Insert or update items, and record today's engagement in `snapshots` (`day` overrides, for tests)."""
     ts = now_iso()
+    day = day or ts[:10]
     rows = [
         (
             i["source"], i["source_id"], i["title"], i["url"], i.get("author"), i.get("description"),
@@ -99,7 +110,28 @@ def upsert_items(conn: sqlite3.Connection, items: list[dict]) -> int:
                  collected_at = excluded.collected_at""",
             rows,
         )
+        conn.executemany(
+            """INSERT INTO snapshots (source, source_id, day, engagement) VALUES (?, ?, ?, ?)
+               ON CONFLICT (source, source_id, day) DO UPDATE SET engagement = excluded.engagement""",
+            [(i["source"], i["source_id"], day, i["engagement"]) for i in items if i.get("engagement") is not None],
+        )
     return len(rows)
+
+
+def growth(conn, since: str) -> list[dict]:
+    """Per item: engagement at its first and latest snapshot on/after `since` (needs two different days)."""
+    return [dict(r) for r in conn.execute(
+        """WITH w AS (SELECT * FROM snapshots WHERE day >= ?),
+                span AS (SELECT source, source_id, min(day) d0, max(day) d1 FROM w
+                         GROUP BY source, source_id HAVING d0 < d1)
+           SELECT i.id, span.source, span.source_id, a.engagement AS start, b.engagement AS "end",
+                  span.d0 AS since
+           FROM span
+           JOIN w a ON a.source = span.source AND a.source_id = span.source_id AND a.day = span.d0
+           JOIN w b ON b.source = span.source AND b.source_id = span.source_id AND b.day = span.d1
+           JOIN items i ON i.source = span.source AND i.source_id = span.source_id""",
+        (since,),
+    )]
 
 
 def log_run(conn, source: str, started_at: str, finished_at: str, ok: bool, items: int, error: str | None,

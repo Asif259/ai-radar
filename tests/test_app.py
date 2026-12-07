@@ -96,3 +96,18 @@ def test_app_refresh_shows_new_categories_and_results(app, monkeypatch):
     assert not at.exception
     assert "agents" in at.multiselect(key="categories").options
     assert any("3 items" in m.value for m in at.markdown)
+
+
+def test_app_fastest_growing_table(app):
+    conn = db.connect(app)
+    base = {"title": "fast repo", "url": "https://x/f", "author": None, "description": None,
+            "published_at": datetime.now(timezone.utc).isoformat(), "extra": {}}
+    today = datetime.now(timezone.utc).date()
+    db.upsert_items(conn, [{**base, "source": "github", "source_id": "f", "engagement": 100}],
+                    day=str(today - timedelta(days=3)))
+    db.upsert_items(conn, [{**base, "source": "github", "source_id": "f", "engagement": 160}], day=str(today))
+    db.set_derived(conn, [(i["id"], "agents", 50.0) for i in db.all_items(conn)])
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert not at.exception
+    growing = next(d.value for d in at.dataframe if "Gain" in d.value.columns)
+    assert list(growing["Title"]) == ["fast repo"] and list(growing["Gain"]) == [60]

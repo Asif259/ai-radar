@@ -92,3 +92,28 @@ def test_upsert_updates_github_date_but_not_rss(tmp_path):
                            item(source="rss", source_id="r", published_at=later)])
     dates = {i["source"]: i["published_at"] for i in db.all_items(conn)}
     assert dates == {"github": later, "rss": "2026-12-01T00:00:00+00:00"}
+
+
+def test_snapshot_one_per_item_per_day(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert_items(conn, [item(engagement=10)], day="2026-12-01")
+    db.upsert_items(conn, [item(engagement=15)], day="2026-12-01")  # same day: latest wins
+    db.upsert_items(conn, [item(engagement=30)], day="2026-12-02")
+    db.upsert_items(conn, [item(source_id="rss-none", engagement=None)], day="2026-12-02")
+    rows = conn.execute("SELECT source_id, day, engagement FROM snapshots ORDER BY day").fetchall()
+    assert [tuple(r) for r in rows] == [("a1", "2026-12-01", 15), ("a1", "2026-12-02", 30)]
+
+
+def test_growth_over_window(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert_items(conn, [item(source_id="up", engagement=100), item(source_id="flat", engagement=50),
+                           item(source_id="old", engagement=1)], day="2026-12-01")
+    db.upsert_items(conn, [item(source_id="up", engagement=150)], day="2026-12-05")
+    db.upsert_items(conn, [item(source_id="up", engagement=200), item(source_id="flat", engagement=50)],
+                    day="2026-12-07")
+    db.upsert_items(conn, [item(source_id="new", engagement=7)], day="2026-12-07")  # one day only
+    got = {g["source_id"]: g for g in db.growth(conn, since="2026-12-02")}
+    assert set(got) == {"up"}  # flat/old/new have no second day inside the window
+    assert got["up"]["start"] == 150 and got["up"]["end"] == 200 and got["up"]["since"] == "2026-12-05"
+    got = {g["source_id"]: g for g in db.growth(conn, since="2026-12-01")}
+    assert got["up"]["start"] == 100 and got["flat"]["end"] == 50
