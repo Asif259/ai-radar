@@ -82,3 +82,13 @@ def test_connect_migrates_old_runs_table(tmp_path):
     conn = db.connect(path)
     db.log_run(conn, "rss", "a", "b", True, 1, None)
     assert db.last_runs(conn)[0]["skipped"] == 0
+
+
+def test_upsert_updates_github_date_but_not_rss(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert_items(conn, [item(source="github", source_id="g"), item(source="rss", source_id="r")])
+    later = "2026-12-06T00:00:00+00:00"
+    db.upsert_items(conn, [item(source="github", source_id="g", published_at=later),
+                           item(source="rss", source_id="r", published_at=later)])
+    dates = {i["source"]: i["published_at"] for i in db.all_items(conn)}
+    assert dates == {"github": later, "rss": "2026-12-01T00:00:00+00:00"}

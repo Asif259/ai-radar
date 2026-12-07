@@ -93,6 +93,9 @@ def upsert_items(conn: sqlite3.Connection, items: list[dict]) -> int:
                ON CONFLICT (source, source_id) DO UPDATE SET
                  title = excluded.title, description = excluded.description,
                  engagement = excluded.engagement, extra = excluded.extra,
+                 -- GitHub's date is its last push, which moves; other sources keep their first date
+                 published_at = CASE WHEN excluded.source = 'github'
+                                     THEN excluded.published_at ELSE items.published_at END,
                  collected_at = excluded.collected_at""",
             rows,
         )

@@ -17,10 +17,10 @@ def test_github_normalize_fields():
         "url": "https://github.com/acme/agent-kit",
         "author": "acme",
         "description": "Build agents fast",
-        "published_at": "2026-11-20T08:00:00+00:00",
+        "published_at": "2026-12-06T08:00:00+00:00",  # last push: tracks active repos
         "engagement": 1234,
         "extra": {"forks": 56, "language": "Python", "topics": ["llm", "ai-agents"],
-                  "pushed_at": "2026-12-06T08:00:00Z"},
+                  "created_at": "2026-11-20T08:00:00Z"},
     }
 
 
@@ -40,10 +40,10 @@ def test_github_no_token_no_auth_header():
     cfg = {"github": {"queries": ["topic:llm", "topic:mcp"]}}
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         got = github.fetch(cfg, {}, client)
-    assert len(seen) == 2
+    assert len(seen) == 4  # each query: new repos + recently updated repos
     assert "authorization" not in seen[0].headers
-    q = seen[0].url.params["q"]
-    assert q.startswith("topic:llm created:>=")
+    qs = [r.url.params["q"] for r in seen]
+    assert qs[0].startswith("topic:llm created:>=") and qs[1].startswith("topic:llm pushed:>=")
     assert seen[0].url.params["sort"] == "stars"
     assert len(got) == 2  # same repos from both queries de-duplicated
 
@@ -76,3 +76,8 @@ def test_github_all_queries_failing_raises():
     with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(403))) as client:
         with pytest.raises(httpx.HTTPStatusError):
             github.fetch({"github": {"queries": ["a", "b"]}}, {}, client)
+
+
+def test_github_missing_pushed_at_falls_back_to_created():
+    raw = {"items": [{**RAW["items"][1], "pushed_at": None}]}
+    assert github.normalize(raw, {})[0]["published_at"] == "2026-12-01T00:00:00+00:00"

@@ -19,13 +19,14 @@ def normalize(raw: dict, cfg: dict) -> list[dict]:
             "url": r["html_url"],
             "author": (r.get("owner") or {}).get("login"),
             "description": strip_html(r.get("description")),
-            "published_at": datetime.fromisoformat(r["created_at"]).isoformat(),
+            # Date = last push, so long-running tools count as long as they are still updated.
+            "published_at": datetime.fromisoformat(r.get("pushed_at") or r["created_at"]).isoformat(),
             "engagement": r.get("stargazers_count"),
             "extra": {
                 "forks": r.get("forks_count"),
                 "language": r.get("language"),
                 "topics": r.get("topics") or [],
-                "pushed_at": r.get("pushed_at"),
+                "created_at": r.get("created_at"),
             },
         }
         for r in raw.get("items", [])
@@ -33,18 +34,19 @@ def normalize(raw: dict, cfg: dict) -> list[dict]:
 
 
 def fetch(cfg: dict, env, client: httpx.Client) -> list[dict]:
-    # created (not pushed) in the window: published_at is created_at, and older items are dropped anyway.
     since = (date.today() - timedelta(days=30)).isoformat()
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     if env.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {env['GITHUB_TOKEN']}"
     items: dict[str, dict] = {}
-    queries = cfg.get("github", {}).get("queries", [])
+    # Each query twice: new repos rising, and established repos still being updated.
+    queries = [f"{q} {field}:>={since}" for q in cfg.get("github", {}).get("queries", [])
+               for field in ("created", "pushed")]
     errors = []
     for query in queries:
         try:
             r = client.get(URL, headers=headers, params={
-                "q": f"{query} created:>={since}", "sort": "stars", "order": "desc", "per_page": 30,
+                "q": query, "sort": "stars", "order": "desc", "per_page": 30,
             })
             r.raise_for_status()
         except httpx.HTTPError as exc:  # e.g. 429 rate limit on one query: keep the rest

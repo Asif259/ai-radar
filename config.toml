@@ -4,7 +4,8 @@
 name = "AI tools"
 
 [github]
-# GitHub search qualifiers; "pushed:>=<30 days ago>" is added automatically.
+# GitHub search qualifiers. Each runs twice: repos created, and repos pushed, in the last 30 days.
+# 5 queries = 10 searches per run; without GITHUB_TOKEN the limit is about 10 searches a minute.
 queries = [
   "topic:llm",
   "topic:ai-agents",
@@ -57,7 +58,7 @@ name = "Hugging Face Blog"
 url = "https://huggingface.co/blog/feed.xml"
 weight = 55
 
-# First matching category wins (order matters). Keywords are case-insensitive substrings.
+# First matching category wins (order matters). Keywords are case-insensitive and match at the start of a word.
 [categories]
 "agents" = ["agent", "agentic", "autonomous", "multi-agent", "mcp", "tool use", "computer use"]
 "coding assistants" = ["coding", "code assistant", "copilot", "cursor", "claude code", "vscode", "code review", "codegen"]
