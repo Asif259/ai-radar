@@ -17,6 +17,8 @@ SOURCES = ["github", "youtube", "rss", "reddit"]
 SOURCE_LABELS = {"github": "GitHub", "youtube": "YouTube", "rss": "Newsletters", "reddit": "Reddit",
                  "ai": "AI summaries"}
 BANDS = ["High", "Medium", "Low"]
+# Hosted copy: anyone can open it, so nothing may write data, spend quota or touch AI keys.
+PUBLIC = os.environ.get("INTEL_PUBLIC") == "1"
 
 st.set_page_config(page_title="AI Radar", page_icon=":material/radar:", layout="wide")
 
@@ -35,7 +37,7 @@ def stop():
 
 
 # Before anything renders: only this dashboard's own page may drive it.
-if not origin_allowed(st.context.headers.get("Origin"), st.get_option("server.port")):
+if not PUBLIC and not origin_allowed(st.context.headers.get("Origin"), st.get_option("server.port")):
     st.error("Open the dashboard at http://localhost, not through another page.")
     stop()
 
@@ -86,28 +88,29 @@ with st.sidebar:
     dates = list(picked) if isinstance(picked, (tuple, list)) else [picked]
     since, until = (dates[0], dates[-1]) if dates else (None, None)
 
-    st.divider()
-    if st.button("AI providers", icon=":material/smart_toy:", width="stretch", key="ai_providers"):
-        providers_dialog()
-    st.caption(f"AI summaries: {enabled_summary()}")
-    if st.button("Refresh data", icon=":material/refresh:", width="stretch", key="refresh"):
-        with st.spinner("Collecting… (AI summaries can take a few minutes on local models)"):
-            engine = Engine(ProviderStore(config.providers_path()).load())
-            # Smaller AI batch here than the daily job, so the page doesn't block for long.
-            st.session_state.last_refresh = collect.run(conn, config.load(), os.environ, engine=engine,
-                                                        ai_limit=45)
-        st.cache_data.clear()
-        st.rerun()  # redraw everything, incl. the category list above, from the new data
-    if results := st.session_state.get("last_refresh"):
-        with st.expander("Last refresh", expanded=True):
-            for name, r in results.items():
-                label = SOURCE_LABELS.get(name, name)
-                if r["skipped"]:
-                    st.markdown(f":gray[:material/block:] {label}: skipped ({r['error']})")
-                elif r["ok"]:
-                    st.markdown(f":green[:material/check:] {label}: {r['items']} items")
-                else:
-                    st.markdown(f":red[:material/error:] {label}: {r['error']}")
+    if not PUBLIC:
+        st.divider()
+        if st.button("AI providers", icon=":material/smart_toy:", width="stretch", key="ai_providers"):
+            providers_dialog()
+        st.caption(f"AI summaries: {enabled_summary()}")
+        if st.button("Refresh data", icon=":material/refresh:", width="stretch", key="refresh"):
+            with st.spinner("Collecting… (AI summaries can take a few minutes on local models)"):
+                engine = Engine(ProviderStore(config.providers_path()).load())
+                # Smaller AI batch here than the daily job, so the page doesn't block for long.
+                st.session_state.last_refresh = collect.run(conn, config.load(), os.environ, engine=engine,
+                                                            ai_limit=45)
+            st.cache_data.clear()
+            st.rerun()  # redraw everything, incl. the category list above, from the new data
+        if results := st.session_state.get("last_refresh"):
+            with st.expander("Last refresh", expanded=True):
+                for name, r in results.items():
+                    label = SOURCE_LABELS.get(name, name)
+                    if r["skipped"]:
+                        st.markdown(f":gray[:material/block:] {label}: skipped ({r['error']})")
+                    elif r["ok"]:
+                        st.markdown(f":green[:material/check:] {label}: {r['items']} items")
+                    else:
+                        st.markdown(f":red[:material/error:] {label}: {r['error']}")
 
 st.title("AI Radar", anchor=False)
 
@@ -115,7 +118,8 @@ df = load(DB_PATH, tuple(sources or ()), tuple(categories or ()),
           str(since) if since else "", str(until) if until else "", search or "")
 
 if conn.execute("SELECT count(*) FROM items").fetchone()[0] == 0:
-    st.info("Click **Refresh data** in the sidebar, or run `uv run python -m intel.collect`.",
+    st.info("Data is updated daily." if PUBLIC else
+            "Click **Refresh data** in the sidebar, or run `uv run python -m intel.collect`.",
             title="No data yet")
     stop()
 

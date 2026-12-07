@@ -4,6 +4,9 @@ Same app as app.py, plus headers that stop other websites showing it inside a fr
 the creator credit in the page <head>, and /humans.txt.
 """
 
+import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import streamlit
@@ -12,6 +15,14 @@ from starlette.middleware import Middleware
 from starlette.responses import FileResponse, HTMLResponse
 from starlette.routing import Route
 from streamlit.starlette import App
+
+# Only scripts/deploy.sh creates this snapshot, so its presence means "this is the hosted copy".
+SNAPSHOT = Path(__file__).parent / "data" / "public.db"
+if SNAPSHOT.exists():
+    # The host's disk is read-only except the temp folder, and SQLite needs to write beside the database.
+    copy = Path(tempfile.gettempdir()) / "ai-radar.db"
+    shutil.copyfile(SNAPSHOT, copy)
+    os.environ.update(INTEL_DB=str(copy), INTEL_PUBLIC="1")
 
 CREDIT = ('<!-- Designed & built by Moh Asraful Hasan Asif -->\n'
           '<meta name="author" content="Moh Asraful Hasan Asif">')

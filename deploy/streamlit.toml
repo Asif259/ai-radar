@@ -1,0 +1,8 @@
+# Used only by the hosted, read-only copy (scripts/deploy.sh puts it at .streamlit/config.toml).
+[browser]
+gatherUsageStats = false
+
+[client]
+disableDataExport = true
+showErrorDetails = "none"
+toolbarMode = "viewer"
