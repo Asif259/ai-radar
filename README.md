@@ -5,6 +5,7 @@ A local dashboard that collects what is new in AI tools from GitHub, YouTube, ne
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Streamlit 1.68+](https://img.shields.io/badge/Streamlit-1.68%2B-FF4B4B?logo=streamlit&logoColor=white)
 ![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
 ## Features
 
@@ -91,7 +92,7 @@ docs/              design notes and the AI engine guide
 
 ## Getting started
 
-Clone (the repository is private, so you need access):
+Clone the repository:
 
 ```bash
 git clone https://github.com/Asif259/data-intelligence-dashboard.git
@@ -168,7 +169,7 @@ Run `uv run pytest` before sending a change. Collectors only fetch and store; th
 
 ## License
 
-The repository has no license file, so no permission to reuse the code is granted.
+[MIT](LICENSE)
 
 ---
 

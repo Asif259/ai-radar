@@ -4,3 +4,6 @@ data/
 __pycache__/
 .pytest_cache/
 .superpowers/
+# Third-party agent skills: installed locally, not redistributed
+.agents/
+.claude/skills
