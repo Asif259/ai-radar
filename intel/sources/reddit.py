@@ -45,9 +45,18 @@ def fetch(cfg: dict, env, client: httpx.Client) -> list[dict]:
     tok.raise_for_status()
     headers["Authorization"] = f"Bearer {tok.json()['access_token']}"
     items: dict[str, dict] = {}
-    for sub in cfg.get("reddit", {}).get("subreddits", []):
-        r = client.get(f"https://oauth.reddit.com/r/{sub}/top", params={"t": "week", "limit": 25}, headers=headers)
-        r.raise_for_status()
+    subs = cfg.get("reddit", {}).get("subreddits", [])
+    errors = []
+    for sub in subs:
+        try:
+            r = client.get(f"https://oauth.reddit.com/r/{sub}/top", params={"t": "week", "limit": 25},
+                           headers=headers)
+            r.raise_for_status()
+        except httpx.HTTPError as exc:  # private/banned subreddit or rate limit: keep the rest
+            errors.append(exc)
+            continue
         for item in normalize(r.json(), cfg):
             items[item["source_id"]] = item
+    if subs and len(errors) == len(subs):
+        raise errors[0]
     return list(items.values())

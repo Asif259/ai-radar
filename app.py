@@ -87,7 +87,7 @@ if df.empty:
     st.stop()
 
 # ---- KPI row ----
-runs = db.last_runs(conn)
+runs = [r for r in db.last_runs(conn) if not r["skipped"]]  # skipped = no API key, not a failure
 week_ago = pd.Timestamp(datetime.now(timezone.utc) - timedelta(days=7))
 last_run = max((r["finished_at"] for r in runs), default=None)
 with st.container(horizontal=True):

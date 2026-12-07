@@ -53,3 +53,14 @@ def test_rss_fetch_bad_feed_skipped():
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         got = rss.fetch(cfg, {}, client)
     assert len(got) == 2
+
+
+def test_rss_all_feeds_failing_raises():
+    cfg = {"rss": {"feeds": [{"name": "A", "url": "https://a.example/feed"}, {"name": "B", "url": "https://b.example/feed"}]}}
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(403))) as client:
+        try:
+            rss.fetch(cfg, {}, client)
+        except RuntimeError as exc:
+            assert "2 of 2 feeds failed" in str(exc)
+        else:
+            raise AssertionError("expected RuntimeError")

@@ -34,8 +34,10 @@ def score_all(items: list[dict], now: datetime) -> dict[int, float]:
             peers[i["source"]].append(i["engagement"])
     scores = {}
     for i in items:
-        if i["engagement"] is None:  # RSS has no likes/views: use the feed's configured weight
+        if i["source"] == "rss":  # RSS has no likes/views: use the feed's configured weight
             pop = float((i.get("extra") or {}).get("weight", DEFAULT_FEED_WEIGHT))
+        elif i["engagement"] is None:  # e.g. YouTube video with hidden stats
+            pop = 0.0
         else:
             pop = percentile(i["engagement"], peers[i["source"]])
         scores[i["id"]] = quality(pop, freshness(i["published_at"], now))

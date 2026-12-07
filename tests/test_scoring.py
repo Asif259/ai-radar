@@ -51,3 +51,8 @@ def test_band_edges():
     assert band(69.9) == "Medium"
     assert band(40) == "Medium"
     assert band(39.9) == "Low"
+
+
+def test_non_rss_missing_engagement_gets_zero_popularity():
+    items = [it(1, "youtube", None, 0, {"weight": 99}), it(2, "youtube", 500, 0)]
+    assert score_all(items, NOW)[1] == quality(0, 100)

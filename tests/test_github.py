@@ -58,3 +58,21 @@ def test_github_token_sent_when_set():
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         github.fetch({"github": {"queries": ["x"]}}, {"GITHUB_TOKEN": "t0k"}, client)
     assert seen[0].headers["authorization"] == "Bearer t0k"
+
+
+def test_github_one_query_429_keeps_others():
+    def handler(req):
+        if "topic:mcp" in req.url.params["q"]:
+            return httpx.Response(429)
+        return httpx.Response(200, json=RAW)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        got = github.fetch({"github": {"queries": ["topic:llm", "topic:mcp"]}}, {}, client)
+    assert len(got) == 2
+
+
+def test_github_all_queries_failing_raises():
+    import pytest
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(403))) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            github.fetch({"github": {"queries": ["a", "b"]}}, {}, client)

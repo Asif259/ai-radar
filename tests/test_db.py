@@ -64,3 +64,21 @@ def test_log_run_and_last_runs(tmp_path):
     runs = db.last_runs(conn)
     assert len(runs) == 1
     assert runs[0]["error"] == "boom" and runs[0]["ok"] == 0
+
+
+def test_skipped_runs_recorded(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.log_run(conn, "reddit", "2026-12-01T00:00:00", "2026-12-01T00:00:01", False, 0, "no key", skipped=True)
+    assert db.last_runs(conn)[0]["skipped"] == 1
+
+
+def test_connect_migrates_old_runs_table(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE runs (id INTEGER PRIMARY KEY, source TEXT NOT NULL, started_at TEXT NOT NULL,"
+                " finished_at TEXT NOT NULL, ok INTEGER NOT NULL, items INTEGER NOT NULL, error TEXT)")
+    old.commit(); old.close()
+    conn = db.connect(path)
+    db.log_run(conn, "rss", "a", "b", True, 1, None)
+    assert db.last_runs(conn)[0]["skipped"] == 0

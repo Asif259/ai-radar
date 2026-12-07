@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS runs (
   finished_at TEXT NOT NULL,
   ok          INTEGER NOT NULL,
   items       INTEGER NOT NULL,
-  error       TEXT
+  error       TEXT,
+  skipped     INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -61,6 +62,10 @@ def connect(path: str | Path = "data/intel.db") -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # Databases created before runs.skipped existed: add the column in place.
+    if "skipped" not in {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}:
+        conn.execute("ALTER TABLE runs ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
     return conn
 
 
@@ -94,11 +99,13 @@ def upsert_items(conn: sqlite3.Connection, items: list[dict]) -> int:
     return len(rows)
 
 
-def log_run(conn, source: str, started_at: str, finished_at: str, ok: bool, items: int, error: str | None) -> None:
+def log_run(conn, source: str, started_at: str, finished_at: str, ok: bool, items: int, error: str | None,
+            skipped: bool = False) -> None:
     with conn:
         conn.execute(
-            "INSERT INTO runs (source, started_at, finished_at, ok, items, error) VALUES (?, ?, ?, ?, ?, ?)",
-            (source, started_at, finished_at, int(ok), items, error),
+            "INSERT INTO runs (source, started_at, finished_at, ok, items, error, skipped)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (source, started_at, finished_at, int(ok), items, error, int(skipped)),
         )
 
 

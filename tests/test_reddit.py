@@ -56,3 +56,16 @@ def test_reddit_fetch_uses_token():
     assert listing.url.params["t"] == "week"
     assert listing.headers["authorization"] == "Bearer tok"
     assert len(got) == 2  # same posts from both subreddits de-duplicated
+
+
+def test_reddit_one_subreddit_failing_keeps_others():
+    def handler(req):
+        if req.url.path == "/api/v1/access_token":
+            return httpx.Response(200, json={"access_token": "tok"})
+        if req.url.path.startswith("/r/Private"):
+            return httpx.Response(403)
+        return httpx.Response(200, json=RAW)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        got = reddit.fetch({"reddit": {"subreddits": ["Private", "LocalLLaMA"]}}, KEYS, client)
+    assert len(got) == 2

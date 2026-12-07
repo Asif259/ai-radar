@@ -59,3 +59,13 @@ def test_app_search_no_match_shows_message(app):
     at.text_input(key="search").input('"zzz').run(timeout=30)
     assert not at.exception
     assert len(at.info) == 1
+
+
+def test_app_sources_ok_ignores_skipped(app):
+    seed(app)
+    conn = db.connect(app)
+    db.log_run(conn, "reddit", "2026-12-07T00:00:00+00:00", "2026-12-07T00:00:01+00:00", False, 0, "no key",
+               skipped=True)
+    at = AppTest.from_file(APP).run(timeout=30)
+    ok = next(m for m in at.metric if m.label == "Sources ok")
+    assert ok.value == "1 / 1"

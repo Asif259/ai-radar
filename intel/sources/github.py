@@ -39,11 +39,19 @@ def fetch(cfg: dict, env, client: httpx.Client) -> list[dict]:
     if env.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {env['GITHUB_TOKEN']}"
     items: dict[str, dict] = {}
-    for query in cfg.get("github", {}).get("queries", []):
-        r = client.get(URL, headers=headers, params={
-            "q": f"{query} created:>={since}", "sort": "stars", "order": "desc", "per_page": 30,
-        })
-        r.raise_for_status()
+    queries = cfg.get("github", {}).get("queries", [])
+    errors = []
+    for query in queries:
+        try:
+            r = client.get(URL, headers=headers, params={
+                "q": f"{query} created:>={since}", "sort": "stars", "order": "desc", "per_page": 30,
+            })
+            r.raise_for_status()
+        except httpx.HTTPError as exc:  # e.g. 429 rate limit on one query: keep the rest
+            errors.append(exc)
+            continue
         for item in normalize(r.json(), cfg):
             items[item["source_id"]] = item
+    if queries and len(errors) == len(queries):
+        raise errors[0]
     return list(items.values())

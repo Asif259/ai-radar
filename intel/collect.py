@@ -51,7 +51,7 @@ def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,
                 res.update(skipped=True, error=str(exc))
             except Exception as exc:  # isolate: one source failing never stops the rest
                 res["error"] = f"{type(exc).__name__}: {exc}"
-            db.log_run(conn, name, started, db.now_iso(), res["ok"], res["items"], res["error"])
+            db.log_run(conn, name, started, db.now_iso(), res["ok"], res["items"], res["error"], res["skipped"])
             results[name] = res
         recompute(conn, cfg)
     finally:

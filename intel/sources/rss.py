@@ -42,12 +42,16 @@ def normalize(parsed, cfg: dict, feed: dict) -> list[dict]:
 
 
 def fetch(cfg: dict, env, client: httpx.Client) -> list[dict]:
-    items = []
-    for feed in cfg.get("rss", {}).get("feeds", []):
+    items, failed = [], []
+    feeds = cfg.get("rss", {}).get("feeds", [])
+    for feed in feeds:
         try:
             r = client.get(feed["url"], follow_redirects=True)
             r.raise_for_status()
             items += normalize(feedparser.parse(r.content), cfg, feed)
         except Exception as exc:  # one bad feed must not drop the others
             log.warning("feed %s failed: %s", feed.get("name"), exc)
+            failed.append(f"{feed.get('name')}: {exc}")
+    if feeds and len(failed) == len(feeds):  # all failed: report it, don't show "0 items, ok"
+        raise RuntimeError(f"{len(failed)} of {len(feeds)} feeds failed; first: {failed[0]}")
     return items
