@@ -23,8 +23,13 @@ PUBLIC = os.environ.get("INTEL_PUBLIC") == "1"
 st.set_page_config(page_title="AI Radar", page_icon=":material/radar:", layout="wide")
 # Streamlit leaves a screen's worth of padding above and beside the page; give that room to the data.
 st.html("""<style>
-[data-testid="stMainBlockContainer"] { padding: 3.5rem 2rem 2rem; max-width: 90rem; }
-@media (max-width: 640px) { [data-testid="stMainBlockContainer"] { padding-inline: 1rem; } }
+[data-testid="stMainBlockContainer"] { padding: 2rem 2rem 2rem; max-width: 90rem; }
+/* No top bar. The header itself stays, see-through: it holds the button that reopens the sidebar. */
+[data-testid="stHeader"] { background: transparent; pointer-events: none; }
+[data-testid="stHeader"] button { pointer-events: auto; }
+[data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], [data-testid="stMainMenu"],
+[data-testid="stDecoration"], [data-testid="stStatusWidget"] { display: none; }
+@media (max-width: 640px) { [data-testid="stMainBlockContainer"] { padding: 3.5rem 1rem 2rem; } }  /* room for the sidebar button */
 </style>""")
 
 
