@@ -1,4 +1,5 @@
-"""Quality score 0-100 = 0.7 * popularity (percentile within source) + 0.3 * freshness."""
+"""Quality score 0-100 = 0.7 * popularity (percentile within source) + 0.3 * freshness.
+With an AI rating (1-10): 0.5 * popularity + 0.2 * freshness + 0.3 * rating * 10."""
 
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -40,5 +41,8 @@ def score_all(items: list[dict], now: datetime) -> dict[int, float]:
             pop = 0.0
         else:
             pop = percentile(i["engagement"], peers[i["source"]])
-        scores[i["id"]] = quality(pop, freshness(i["published_at"], now))
+        fresh = freshness(i["published_at"], now)
+        rating = i.get("ai_rating")
+        scores[i["id"]] = (quality(pop, fresh) if rating is None
+                           else round(0.5 * pop + 0.2 * fresh + 0.3 * rating * 10, 1))
     return scores

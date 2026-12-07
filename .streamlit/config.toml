@@ -1,2 +1,6 @@
 [browser]
 gatherUsageStats = false
+
+[server]
+# Local only: the dashboard can read and save API keys.
+address = "localhost"

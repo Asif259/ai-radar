@@ -1,0 +1,168 @@
+"""Provider adapters. Each one turns (system, prompt) into text, or raises:
+
+- ProviderError: the provider is at fault (rate limit, auth, server error, timeout). The engine cools it
+  down and tries the next provider.
+- ContentError: the provider answered but the answer is unusable (refusal, truncated, empty). No cooldown.
+
+Error messages never contain request URLs or keys.
+"""
+
+from __future__ import annotations
+
+import httpx
+
+
+class ProviderError(Exception):
+    """The provider failed; try another one."""
+
+
+class ContentError(Exception):
+    """The provider answered, but not with usable content."""
+
+
+def _check(r: httpx.Response, name: str) -> dict:
+    if r.is_error:
+        raise ProviderError(f"{name}: HTTP {r.status_code}")
+    try:
+        return r.json()
+    except ValueError as exc:
+        raise ProviderError(f"{name}: response was not JSON") from exc
+
+
+def _send(name: str, fn):
+    try:
+        return fn()
+    except httpx.HTTPError as exc:  # timeouts, refused connections, DNS
+        raise ProviderError(f"{name}: {type(exc).__name__}") from exc
+
+
+class OpenAICompat:
+    """Any server speaking the OpenAI chat-completions API: OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio."""
+
+    def __init__(self, base_url: str, api_key: str | None, model: str, http: httpx.Client):
+        self.base, self.model, self.http = base_url.rstrip("/"), model, http
+        self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+    def complete(self, system: str, prompt: str, max_tokens: int) -> str:
+        r = _send("openai_compat", lambda: self.http.post(f"{self.base}/chat/completions", headers=self.headers, json={
+            "model": self.model, "max_tokens": max_tokens,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        }))
+        data = _check(r, "openai_compat")
+        try:
+            text = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            text = None
+        if not text:
+            raise ContentError("openai_compat: empty answer")
+        return text
+
+    def list_models(self) -> list[str]:
+        r = _send("openai_compat", lambda: self.http.get(f"{self.base}/models", headers=self.headers))
+        return sorted(m["id"] for m in _check(r, "openai_compat").get("data", []))
+
+
+class Gemini:
+    """Google Gemini via its native REST API. The key travels in a header, never in the URL."""
+
+    BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+    def __init__(self, api_key: str, model: str, http: httpx.Client):
+        self.model, self.http = model, http
+        self.headers = {"x-goog-api-key": api_key}
+
+    def complete(self, system: str, prompt: str, max_tokens: int) -> str:
+        r = _send("gemini", lambda: self.http.post(
+            f"{self.BASE}/models/{self.model}:generateContent", headers=self.headers, json={
+                "systemInstruction": {"parts": [{"text": system}]},
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"maxOutputTokens": max_tokens},
+            }))
+        data = _check(r, "gemini")
+        parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        text = "".join(p.get("text", "") for p in parts)
+        if not text:
+            raise ContentError("gemini: empty or blocked answer")
+        return text
+
+    def list_models(self) -> list[str]:
+        r = _send("gemini", lambda: self.http.get(f"{self.BASE}/models", headers=self.headers,
+                                                  params={"pageSize": 1000}))
+        return sorted(m["name"].removeprefix("models/") for m in _check(r, "gemini").get("models", [])
+                      if "generateContent" in m.get("supportedGenerationMethods", []))
+
+
+class Anthropic:
+    """Anthropic Claude via the official SDK. With no key, the SDK's own credentials apply
+    (ANTHROPIC_API_KEY or an `ant auth login` profile)."""
+
+    def __init__(self, api_key: str | None, model: str, client=None):
+        self.model = model
+        self._key, self._client = api_key, client
+
+    @property
+    def client(self):
+        if self._client is None:
+            import anthropic  # imported lazily: projects without Claude need not install it
+            try:
+                self._client = anthropic.Anthropic(api_key=self._key) if self._key else anthropic.Anthropic()
+            except anthropic.AnthropicError as exc:
+                raise ProviderError("anthropic: no credentials") from exc
+        return self._client
+
+    def _call(self, fn):
+        import anthropic
+        try:
+            return fn()
+        except anthropic.APIStatusError as exc:
+            raise ProviderError(f"anthropic: HTTP {exc.status_code}") from exc
+        except anthropic.AnthropicError as exc:  # connection errors, timeouts, missing credentials
+            raise ProviderError(f"anthropic: {type(exc).__name__}") from exc
+
+    def complete(self, system: str, prompt: str, max_tokens: int) -> str:
+        kw = {"model": self.model, "max_tokens": max_tokens, "system": system,
+              "messages": [{"role": "user", "content": prompt}]}
+        if not self.model.startswith(("claude-3", "claude-haiku-4")):  # older models reject effort
+            kw["output_config"] = {"effort": "low"}
+        msg = self._call(lambda: self.client.messages.create(**kw))
+        if msg.stop_reason in ("refusal", "max_tokens"):
+            raise ContentError(f"anthropic: stopped with {msg.stop_reason}")
+        text = "".join(b.text for b in msg.content if b.type == "text")
+        if not text:
+            raise ContentError("anthropic: empty answer")
+        return text
+
+    def list_models(self) -> list[str]:
+        return sorted((m.id for m in self._call(lambda: list(self.client.models.list()))), reverse=True)
+
+
+# Ready-made settings for the UI. Base URLs are editable; local servers need no key.
+PRESETS: dict[str, dict] = {
+    "gemini": {"kind": "gemini", "label": "Google Gemini", "needs_key": True},
+    "anthropic": {"kind": "anthropic", "label": "Anthropic Claude", "needs_key": False},
+    "openai": {"kind": "openai_compat", "label": "OpenAI", "base_url": "https://api.openai.com/v1", "needs_key": True},
+    "openrouter": {"kind": "openai_compat", "label": "OpenRouter", "base_url": "https://openrouter.ai/api/v1",
+                   "needs_key": True},
+    "groq": {"kind": "openai_compat", "label": "Groq", "base_url": "https://api.groq.com/openai/v1", "needs_key": True},
+    "deepseek": {"kind": "openai_compat", "label": "DeepSeek", "base_url": "https://api.deepseek.com/v1",
+                 "needs_key": True},
+    "ollama": {"kind": "openai_compat", "label": "Ollama (local)", "base_url": "http://localhost:11434/v1",
+               "needs_key": False},
+    "lmstudio": {"kind": "openai_compat", "label": "LM Studio (local)", "base_url": "http://localhost:1234/v1",
+                 "needs_key": False},
+    "custom": {"kind": "openai_compat", "label": "Custom (OpenAI-compatible)", "base_url": "", "needs_key": False},
+}
+
+
+def build(cfg: dict, http: httpx.Client):
+    """Provider config dict -> adapter. See ProviderStore for the config shape."""
+    kind, key, model = cfg["kind"], cfg.get("api_key") or None, cfg.get("model", "")
+    if kind == "gemini":
+        if not key:
+            raise ProviderError("gemini: no API key")
+        return Gemini(key, model, http)
+    if kind == "anthropic":
+        return Anthropic(key, model)
+    if kind == "openai_compat":
+        return OpenAICompat(cfg.get("base_url", ""), key, model, http)
+    raise ProviderError(f"unknown provider kind {kind!r}")

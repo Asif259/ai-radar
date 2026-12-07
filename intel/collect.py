@@ -11,7 +11,8 @@ from typing import Mapping
 
 import httpx
 
-from intel import config, db, scoring
+from aiengine import Engine, ProviderStore
+from intel import config, db, enrich, scoring
 from intel.categorize import categorize
 from intel.sources import SourceSkipped, github, reddit, rss, youtube
 
@@ -34,13 +35,15 @@ def recompute(conn, cfg: dict) -> None:
     scores = scoring.score_all(items, datetime.now(timezone.utc))
     rules = cfg.get("categories", {})
     db.set_derived(conn, [
-        (i["id"], categorize(f"{i['title']} {i['description'] or ''}", rules), scores[i["id"]])
+        (i["id"], i.get("ai_category") or categorize(f"{i['title']} {i['description'] or ''}", rules),
+         scores[i["id"]])
         for i in items
     ])
 
 
 def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,
-        client: httpx.Client | None = None) -> dict[str, dict]:
+        client: httpx.Client | None = None, engine: Engine | None = None, ai_limit: int = 200) -> dict[str, dict]:
+    """Collect, then (with an engine) summarize and rate new items, then recompute scores."""
     own = client is None
     client = client or httpx.Client(timeout=20, headers={"User-Agent": "intel-dashboard/0.1"})
     cutoff = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
@@ -61,6 +64,14 @@ def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,
                 res["error"] = f"{type(exc).__name__}: {exc}"
             db.log_run(conn, name, started, db.now_iso(), res["ok"], res["items"], res["error"], res["skipped"])
             results[name] = res
+        if engine is not None:
+            started = db.now_iso()
+            try:
+                res = enrich.enrich(conn, cfg, engine, limit=ai_limit)
+            except Exception as exc:  # the AI step must never fail the collection
+                res = {"ok": False, "items": 0, "error": f"{type(exc).__name__}: {exc}", "skipped": False}
+            db.log_run(conn, "ai", started, db.now_iso(), res["ok"], res["items"], res["error"], res["skipped"])
+            results["ai"] = res
         recompute(conn, cfg)
     finally:
         if own:
@@ -75,7 +86,8 @@ def main(argv: list[str]) -> int:
         print(f"unknown source(s): {', '.join(unknown)}; choose from {', '.join(SOURCES)}")
         return 2
     conn = db.connect(config.db_path())
-    results = run(conn, config.load(), os.environ, argv or None)
+    engine = Engine(ProviderStore(config.providers_path()).load())
+    results = run(conn, config.load(), os.environ, argv or None, engine=engine)
     for name, r in results.items():
         status = "skipped" if r["skipped"] else ("ok" if r["ok"] else "FAILED")
         print(f"{name}: {status} {r['items']} items" + (f" ({r['error']})" if r["error"] else ""))

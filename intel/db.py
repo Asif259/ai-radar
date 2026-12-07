@@ -60,6 +60,17 @@ CREATE TABLE IF NOT EXISTS snapshots (
 """
 
 
+ADDED_COLUMNS = [
+    ("runs", "skipped", "INTEGER NOT NULL DEFAULT 0"),
+    ("items", "ai_summary", "TEXT"),
+    ("items", "ai_category", "TEXT"),
+    ("items", "ai_rating", "INTEGER"),
+    ("items", "ai_provider", "TEXT"),
+    ("items", "ai_model", "TEXT"),
+    ("items", "ai_at", "TEXT"),
+]
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -71,10 +82,11 @@ def connect(path: str | Path = "data/intel.db") -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    # Databases created before runs.skipped existed: add the column in place.
-    if "skipped" not in {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}:
-        conn.execute("ALTER TABLE runs ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0")
-        conn.commit()
+    # Columns added after the first release: add them in place to older databases.
+    for table, col, decl in ADDED_COLUMNS:
+        if col not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    conn.commit()
     return conn
 
 
@@ -146,6 +158,23 @@ def log_run(conn, source: str, started_at: str, finished_at: str, ok: bool, item
 
 def all_items(conn) -> list[dict]:
     return [_row(r) for r in conn.execute("SELECT * FROM items")]
+
+
+def unrated(conn, limit: int) -> list[dict]:
+    """Newest items without an AI rating yet."""
+    return [_row(r) for r in conn.execute(
+        "SELECT * FROM items WHERE ai_rating IS NULL ORDER BY published_at DESC LIMIT ?", (limit,))]
+
+
+def set_ai(conn, rows: list[tuple[int, str, str, int]], provider: str, model: str) -> None:
+    """rows: (id, summary, category, rating 1-10)."""
+    ts = now_iso()
+    with conn:
+        conn.executemany(
+            """UPDATE items SET ai_summary = ?, ai_category = ?, ai_rating = ?, ai_provider = ?, ai_model = ?,
+                                 ai_at = ? WHERE id = ?""",
+            [(s, c, r, provider, model, ts, id_) for id_, s, c, r in rows],
+        )
 
 
 def set_derived(conn, rows: list[tuple[int, str, float]]) -> None:
