@@ -8,8 +8,10 @@ Config shape (one dict per provider, list order = failover priority):
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -23,7 +25,17 @@ class ProviderStore:
     def load(self) -> list[dict]:
         if not self.path.exists():
             return []
-        return json.loads(self.path.read_text())
+        try:
+            data = json.loads(self.path.read_text())
+            if isinstance(data, list):
+                return data
+        except ValueError:
+            pass
+        # Unreadable: move it aside (keys kept there for manual recovery) rather than crash or overwrite it.
+        aside = self.path.with_name(f"{self.path.name}.corrupt-{int(time.time())}")
+        os.replace(self.path, aside)
+        logging.getLogger(__name__).warning("provider settings unreadable; moved to %s", aside.name)
+        return []
 
     def save(self, providers: list[dict]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

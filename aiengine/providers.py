@@ -9,6 +9,8 @@ Error messages never contain request URLs or keys.
 
 from __future__ import annotations
 
+import re
+
 import httpx
 
 
@@ -46,17 +48,22 @@ class OpenAICompat:
     def __init__(self, base_url: str, api_key: str | None, model: str, http: httpx.Client):
         self.base, self.model, self.http = base_url.rstrip("/"), model, http
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        # OpenAI's own API wants max_completion_tokens (newer models reject max_tokens); other servers use max_tokens.
+        self.limit_field = "max_completion_tokens" if "api.openai.com" in self.base else "max_tokens"
 
     def complete(self, system: str, prompt: str, max_tokens: int) -> str:
         r = _send("openai_compat", lambda: self.http.post(f"{self.base}/chat/completions", headers=self.headers, json={
-            "model": self.model, "max_tokens": max_tokens,
+            "model": self.model, self.limit_field: max_tokens,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         }))
         data = _check(r, "openai_compat")
         try:
-            text = data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            text = choice["message"]["content"]
         except (KeyError, IndexError, TypeError):
-            text = None
+            choice, text = {}, None
+        if choice.get("finish_reason") == "length":
+            raise ContentError("openai_compat: answer cut off at the token limit")
         if not text:
             raise ContentError("openai_compat: empty answer")
         return text
@@ -83,7 +90,10 @@ class Gemini:
                 "generationConfig": {"maxOutputTokens": max_tokens},
             }))
         data = _check(r, "gemini")
-        parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        cand = (data.get("candidates") or [{}])[0]
+        if cand.get("finishReason") == "MAX_TOKENS":
+            raise ContentError("gemini: answer cut off at the token limit")
+        parts = (cand.get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts)
         if not text:
             raise ContentError("gemini: empty or blocked answer")
@@ -94,6 +104,10 @@ class Gemini:
                                                   params={"pageSize": 1000}))
         return sorted(m["name"].removeprefix("models/") for m in _check(r, "gemini").get("models", [])
                       if "generateContent" in m.get("supportedGenerationMethods", []))
+
+
+# Claude models that accept output_config.effort; anything else is sent without it.
+EFFORT_MODELS = re.compile(r"claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[5-9]|sonnet-4-6)")
 
 
 class Anthropic:
@@ -108,8 +122,9 @@ class Anthropic:
     def client(self):
         if self._client is None:
             import anthropic  # imported lazily: projects without Claude need not install it
+            opts = {"timeout": 120, "max_retries": 1}  # SDK default is 600 s x 3 tries
             try:
-                self._client = anthropic.Anthropic(api_key=self._key) if self._key else anthropic.Anthropic()
+                self._client = anthropic.Anthropic(api_key=self._key, **opts) if self._key else anthropic.Anthropic(**opts)
             except anthropic.AnthropicError as exc:
                 raise ProviderError("anthropic: no credentials") from exc
         return self._client
@@ -120,17 +135,21 @@ class Anthropic:
             return fn()
         except anthropic.APIStatusError as exc:
             raise ProviderError(f"anthropic: HTTP {exc.status_code}") from exc
-        except anthropic.AnthropicError as exc:  # connection errors, timeouts, missing credentials
+        except anthropic.AnthropicError as exc:  # connection errors, timeouts
             raise ProviderError(f"anthropic: {type(exc).__name__}") from exc
+        except TypeError as exc:  # the SDK raises this when it finds no credentials at all
+            raise ProviderError("anthropic: no credentials (add a key, or run `ant auth login`)") from exc
 
     def complete(self, system: str, prompt: str, max_tokens: int) -> str:
         kw = {"model": self.model, "max_tokens": max_tokens, "system": system,
               "messages": [{"role": "user", "content": prompt}]}
-        if not self.model.startswith(("claude-3", "claude-haiku-4")):  # older models reject effort
+        if EFFORT_MODELS.match(self.model):  # older models reject effort with HTTP 400
             kw["output_config"] = {"effort": "low"}
         msg = self._call(lambda: self.client.messages.create(**kw))
-        if msg.stop_reason in ("refusal", "max_tokens"):
-            raise ContentError(f"anthropic: stopped with {msg.stop_reason}")
+        if msg.stop_reason == "max_tokens":
+            raise ContentError("anthropic: answer cut off at the token limit")
+        if msg.stop_reason == "refusal":
+            raise ContentError("anthropic: declined to answer")
         text = "".join(b.text for b in msg.content if b.type == "text")
         if not text:
             raise ContentError("anthropic: empty answer")

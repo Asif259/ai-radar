@@ -221,3 +221,69 @@ def test_package_has_no_project_imports():
     import pathlib
     src = "".join(p.read_text() for p in pathlib.Path("aiengine").glob("*.py"))
     assert "intel" not in src  # portable: copy the folder into any project
+
+
+# ---------- review fixes ----------
+
+def test_unexpected_exception_fails_over_without_leaking_text():
+    a, b = Fake([TypeError("Could not resolve authentication SECRET-ish detail")]), Fake(["ok"])
+    eng = engine_with({"a": a, "b": b})
+    assert eng.complete("s", "p")[0] == "ok"
+    with pytest.raises(NoProviderAvailable) as exc:
+        engine_with({"a": Fake([TypeError("SECRET-ish")])}).complete("s", "p")
+    assert "TypeError" in str(exc.value) and "SECRET" not in str(exc.value)
+
+
+def test_enabled_without_model_is_not_used():
+    cfgs = [{"id": "a", "kind": "fake", "label": "a", "model": "", "enabled": True}]
+    assert not Engine(cfgs).has_providers
+
+
+def test_corrupt_store_is_moved_aside_not_crashing(tmp_path):
+    path = tmp_path / "providers.json"
+    path.write_text("{")
+    assert ProviderStore(path).load() == []
+    assert not path.exists() and list(tmp_path.glob("providers.json.corrupt-*"))
+
+
+@pytest.mark.parametrize("model,effort", [
+    ("claude-haiku-5-5", True), ("claude-opus-5-5", True), ("claude-sonnet-4-6", True),
+    ("claude-sonnet-4-5", False), ("claude-opus-4-1", False), ("claude-3-5-haiku-latest", False),
+])
+def test_anthropic_effort_only_for_models_that_accept_it(model, effort):
+    reply = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="x")])
+    m = StubMessages(reply)
+    providers.Anthropic(None, model, client=SimpleNamespace(messages=m)).complete("s", "u", 10)
+    assert ("output_config" in m.kwargs) is effort
+
+
+def test_anthropic_client_uses_short_timeout(monkeypatch):
+    import anthropic
+    seen = {}
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or SimpleNamespace())
+    providers.Anthropic("k", "m").client
+    assert seen["timeout"] == 120 and seen["max_retries"] == 1
+
+
+def test_openai_official_uses_max_completion_tokens():
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "hi"}}]})
+
+    providers.OpenAICompat("https://api.openai.com/v1", "k", "m", http(handler)).complete("s", "u", 50)
+    providers.OpenAICompat("http://localhost:11434/v1", None, "m", http(handler)).complete("s", "u", 50)
+    assert seen[0].get("max_completion_tokens") == 50 and "max_tokens" not in seen[0]
+    assert seen[1].get("max_tokens") == 50
+
+
+def test_truncated_answers_are_content_errors():
+    oa = providers.OpenAICompat("http://x/v1", None, "m", http(lambda r: httpx.Response(200, json={
+        "choices": [{"finish_reason": "length", "message": {"content": "{\"items\": ["}}]})))
+    with pytest.raises(ContentError, match="cut off"):
+        oa.complete("s", "u", 10)
+    gm = providers.Gemini("k", "m", http(lambda r: httpx.Response(200, json={"candidates": [
+        {"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "{\"a\""}]}}]})))
+    with pytest.raises(ContentError, match="cut off"):
+        gm.complete("s", "u", 10)

@@ -24,7 +24,7 @@ def public(cfg: dict) -> dict:
 class Engine:
     def __init__(self, configs: list[dict], *, http: httpx.Client | None = None, factory: Callable = build,
                  clock: Callable[[], float] = time.monotonic, cooldown_s: float = 300):
-        self.configs = [c for c in configs if c.get("enabled")]
+        self.configs = [c for c in configs if c.get("enabled") and c.get("model")]  # no model = not ready
         self.http = http or httpx.Client(timeout=120)  # local models can be slow
         self.factory, self.clock, self.cooldown_s = factory, clock, cooldown_s
         self._cool_until: dict[str, float] = {}
@@ -48,10 +48,14 @@ class Engine:
                 continue
             try:
                 return self._adapter(cfg).complete(system, prompt, max_tokens), public(cfg)
+            except ContentError:
+                raise  # the provider works, this answer was unusable: no cooldown, no failover
             except ProviderError as exc:
                 self._cool_until[cfg["id"]] = self.clock() + self.cooldown_s
                 errors.append(f"{cfg['label']}: {exc}")
-            # ContentError propagates: the provider works, this answer was unusable.
+            except Exception as exc:  # any other adapter bug or SDK surprise still fails over
+                self._cool_until[cfg["id"]] = self.clock() + self.cooldown_s
+                errors.append(f"{cfg['label']}: {type(exc).__name__}")  # type only: text may hold secrets
         raise NoProviderAvailable("; ".join(errors) or "no AI provider enabled")
 
     def complete_json(self, system: str, prompt: str, max_tokens: int = 4096) -> tuple[object, dict]:

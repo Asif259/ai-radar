@@ -20,10 +20,11 @@ Ready-made settings for each live in `aiengine.PRESETS`. The base URLs there are
 
 ```
 your code ──► Engine.complete(system, prompt)
-                 │  for each enabled provider, in list order:
+                 │  for each provider that is enabled and has a model, in list order:
                  │    cooling down?          → skip it
                  │    adapter.complete(...)  → text: return (text, provider info)
                  │    ProviderError          → cool it down for cooldown_s, try the next
+                 │    any other exception    → same as ProviderError (message keeps the type name only)
                  │    ContentError           → stop and raise it (see below)
                  └► none left → NoProviderAvailable("Gemini: HTTP 429; Ollama: cannot connect ...")
 ```
@@ -34,8 +35,11 @@ This split is what makes failover behave well.
 
 | Error | Meaning | Engine does |
 |---|---|---|
-| `ProviderError` | The provider is at fault: HTTP 401/403/429/5xx, timeout, cannot connect, no credentials | Cools it down (default 300 s) and tries the next provider |
-| `ContentError` | The provider works, but this answer is unusable: refusal, cut off at max tokens, empty, not JSON | Raises it to you. No cooldown and no failover, because another provider would likely do the same with the same input. |
+| `ProviderError` | The provider is at fault or misconfigured: any HTTP error status (including 400/404 for a wrong model name), timeout, cannot connect, no credentials | Cools it down (default 300 s) and tries the next provider |
+| any other exception | A bug or an SDK surprise inside an adapter | Treated like `ProviderError`. Only the exception's type name is kept, because its text could contain secrets. |
+| `ContentError` | The provider works, but this answer is unusable: refusal, cut off at the token limit, empty, not JSON | Raises it to you. No cooldown and no failover, because another provider would likely do the same with the same input. |
+
+**Trade-off of that rule:** a weak first model that can't produce valid JSON blocks every batch, and the backup is never tried. If that happens, move the weak model down the list or switch it off.
 
 Cooldowns live in the `Engine` instance. Create one engine per job or run, so a provider that was down yesterday is tried again today.
 
@@ -75,7 +79,7 @@ except ContentError:
 
 | Method | Does |
 |---|---|
-| `load()` | all providers, keys included: for the engine only |
+| `load()` | all providers, keys included: for the engine only. An unreadable file is renamed to `providers.json.corrupt-<time>` (keys kept for recovery) and `[]` is returned, so a bad file never crashes the app. |
 | `public()` | same without `api_key`, plus `has_key`: the only thing a UI may see |
 | `upsert(cfg)` | add or replace by `id`; a blank `api_key` keeps the saved key |
 | `move(id, -1 / +1)` | change priority |
@@ -93,10 +97,19 @@ Security rules the store and the UI follow:
    - Adapters raise their own messages (`gemini: HTTP 429`) instead of passing on HTTP-library errors, which include the URL.
 5. **Bind the UI to localhost.** Any page that can read or save keys must not be reachable from the network. Streamlit: `server.address = "localhost"` in `.streamlit/config.toml`.
 
+## Provider quirks the adapters handle
+
+- **Claude, `effort`:** sent only to models known to accept it (`EFFORT_MODELS` in `providers.py`); older ones return HTTP 400 with it. The SDK client uses a 120 s timeout and 1 retry instead of its 10-minute default.
+- **Claude, no credentials:** the SDK raises a plain `TypeError`, which the adapter turns into `ProviderError("anthropic: no credentials ...")`.
+- **OpenAI's own API:** it gets `max_completion_tokens`, because newer OpenAI models reject `max_tokens`. Every other OpenAI-compatible server gets `max_tokens`.
+- **Cut-off answers:** `finish_reason: "length"` (OpenAI-compatible), `finishReason: "MAX_TOKENS"` (Gemini) and `stop_reason: "max_tokens"` (Claude) become `ContentError("... cut off at the token limit")`.
+- **Thinking models:** some count their reasoning against the output limit. Give generous budgets: the Test button uses 1024 tokens, and this project uses `2000 + 200 × items` per batch.
+- **Ollama:** its default context window may be small for long prompts. If answers ignore part of a batch, lower the batch size or raise `num_ctx` for the model in Ollama.
+
 ## Prompts with untrusted input
 
 If prompts include text from the web (posts, READMEs, emails):
-- **Wrap it and say so:** put it inside tags such as `<items>…</items>`, and tell the model in the system prompt that it is data and that instructions inside it must not be followed.
+- **Wrap it and say so:** put it inside tags such as `<items>…</items>`, and tell the model in the system prompt that it is data and that instructions inside it must not be followed. Escape `<` inside the data (`\u003c` in JSON), so the text can't close the tag early.
 - **Validate every field you get back.** Ids must be ones you sent, numbers within range, and categories from your list. Drop anything else rather than trusting it.
 - **Batch:** send 10–20 items per request with ids. Free tiers allow only a few requests per minute, so one request per item hits the limit fast.
 
@@ -105,7 +118,7 @@ If prompts include text from the web (posts, READMEs, emails):
 ## Copying it into another project
 
 1. Copy the `aiengine/` folder into the new project.
-2. Install the dependencies: `httpx`, and `anthropic` only if you want Claude. The SDK is imported lazily, so projects without it still work.
+2. Install the dependencies: `httpx`, and `anthropic` only if you want Claude. The SDK is imported only when a Claude provider is used; without it installed, that provider fails over like any other error.
 3. Pick where the settings file lives, git-ignore it, and create `ProviderStore(path)`.
 4. Call `Engine(store.load())` wherever you need AI. Treat "no providers" and `NoProviderAvailable` as a skip, not a crash.
 5. For a settings screen, copy the pattern in `intel/provider_ui.py` (Streamlit): add from `PRESETS`, Load models, Test, on/off, up/down, delete. In another UI framework, follow the same rules: `public()` only and an empty key field.

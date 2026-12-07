@@ -34,9 +34,11 @@ def recompute(conn, cfg: dict) -> None:
     items = db.all_items(conn)
     scores = scoring.score_all(items, datetime.now(timezone.utc))
     rules = cfg.get("categories", {})
+    valid = set(rules) | {"other"}
     db.set_derived(conn, [
-        (i["id"], i.get("ai_category") or categorize(f"{i['title']} {i['description'] or ''}", rules),
-         scores[i["id"]])
+        # AI category wins, unless config.toml no longer has it (renamed or removed).
+        (i["id"], i["ai_category"] if i.get("ai_category") in valid
+         else categorize(f"{i['title']} {i['description'] or ''}", rules), scores[i["id"]])
         for i in items
     ])
 

@@ -22,13 +22,18 @@ def _models(cfg_id: str) -> list[str] | str:
             return build(full, http).list_models()
     except ProviderError as exc:
         return str(exc)
+    except Exception as exc:  # type only: SDK messages may carry details we don't want on screen
+        return f"{full['label']}: could not list models ({type(exc).__name__})"
 
 
 def _test(cfg_id: str) -> str | None:
     """None if the provider answers, else the reason."""
     full = next(p for p in _store().load() if p["id"] == cfg_id)
     try:
-        Engine([{**full, "enabled": True}]).complete("Reply with the single word OK.", "ping", max_tokens=200)
+        if not full.get("model"):
+            return "Choose a model first."
+        # Generous budget: models that think spend output tokens before answering.
+        Engine([{**full, "enabled": True}]).complete("Reply with the single word OK.", "ping", max_tokens=1024)
         return None
     except (NoProviderAvailable, Exception) as exc:  # show any failure, never crash the dialog
         return str(exc)

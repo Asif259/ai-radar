@@ -18,7 +18,9 @@ Answer with JSON only: {{"items": [{{"id": <id>, "summary": "...", "category": "
 def _prompt(rows: list[dict]) -> str:
     data = [{"id": r["id"], "source": r["source"], "title": r["title"],
              "description": (r["description"] or "")[:400]} for r in rows]
-    return f"<items>\n{json.dumps(data, ensure_ascii=False, indent=0)}\n</items>"
+    # Escape "<" so item text can never close the <items> block early.
+    body = json.dumps(data, ensure_ascii=False, indent=0).replace("<", "\\u003c")
+    return f"<items>\n{body}\n</items>"
 
 
 def _valid(answer, ids: set[int], categories: set[str]) -> list[tuple[int, str, str, int]]:
@@ -28,6 +30,8 @@ def _valid(answer, ids: set[int], categories: set[str]) -> list[tuple[int, str, 
         if not isinstance(a, dict):
             continue
         id_, summary, cat, rating = a.get("id"), a.get("summary"), a.get("category"), a.get("rating")
+        if isinstance(id_, str) and id_.isdigit():
+            id_ = int(id_)
         if id_ not in ids or not isinstance(summary, str) or not summary.strip():
             continue
         if isinstance(rating, float) and rating.is_integer():
@@ -36,6 +40,11 @@ def _valid(answer, ids: set[int], categories: set[str]) -> list[tuple[int, str, 
             continue
         out.append((id_, summary.strip()[:300], cat if cat in categories else "other", rating))
     return out
+
+
+def max_tokens_for(n_items: int) -> int:
+    """Output budget for a batch. Thinking models spend part of it reasoning, so leave plenty."""
+    return 2000 + 200 * n_items
 
 
 def enrich(conn, cfg: dict, engine: Engine, limit: int = 200, batch: int = 15) -> dict:
@@ -49,7 +58,7 @@ def enrich(conn, cfg: dict, engine: Engine, limit: int = 200, batch: int = 15) -
     for start in range(0, len(rows), batch):
         chunk = rows[start:start + batch]
         try:
-            answer, used = engine.complete_json(system, _prompt(chunk), max_tokens=150 * len(chunk) + 500)
+            answer, used = engine.complete_json(system, _prompt(chunk), max_tokens=max_tokens_for(len(chunk)))
         except NoProviderAvailable as exc:
             return {"ok": False, "items": done, "error": str(exc), "skipped": False}
         except ContentError as exc:  # unusable answer: these items stay unrated, tried again next run
