@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from intel import collect, config, db, scoring
+from intel.trends import rising_terms
 
 DB_PATH = os.environ.get("INTEL_DB", "data/intel.db")
 SOURCES = ["github", "youtube", "rss", "reddit"]
@@ -139,7 +140,29 @@ with st.container(border=True):
                    for c in daily.columns[1:]],
     }, height=300, alt="Timeline of new items published per day by source")
 
-trending_slot = st.container(border=True)  # filled by the trending-topics section
+with st.container(border=True):
+    st.markdown("**Trending topics**")
+    st.caption("Words and phrases in titles: last 7 days vs the 7 days before")
+    # GitHub titles are "owner/repo", so its descriptions say more about the topic.
+    text = df["description"].where(df["source"].eq("github") & df["description"].notna(), df["title"])
+    age = pd.Timestamp(datetime.now(timezone.utc)) - df["published"]
+    recent = text[age <= pd.Timedelta(days=7)].tolist()
+    prior = text[(age > pd.Timedelta(days=7)) & (age <= pd.Timedelta(days=14))].tolist()
+    stopwords = set(config.load().get("trends", {}).get("stopwords", []))
+    rising = pd.DataFrame(rising_terms(recent, prior, stopwords), columns=["term", "this week", "last week"])
+    if rising.empty:
+        st.info("Not enough recent items yet to spot a trend.")
+    else:
+        rising = rising.iloc[::-1]  # biggest riser at the top of a horizontal bar chart
+        st.echarts_chart({
+            "legend": {},
+            "tooltip": {"trigger": "axis"},
+            "dataset": {"source": rising},
+            "yAxis": {"type": "category"},
+            "xAxis": {},
+            "series": [{"type": "bar", "name": c, "encode": {"y": "term", "x": c}}
+                       for c in ("this week", "last week")],
+        }, height=60 + 22 * len(rising) * 2, alt="Terms appearing most more often this week than last week")
 
 # ---- results table ----
 with st.container(border=True):
