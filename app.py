@@ -216,7 +216,8 @@ with st.container(border=True):
         g = g.merge(df[["id", "title", "url", "source_label"]], on="id")  # follow the sidebar filters
         g = g[g["start"] >= 10]  # skip tiny bases where 1 -> 5 reads as +400%
     if g.empty:
-        st.info("Needs at least two days of collection. The daily schedule fills this in.")
+        st.info("Growth history is kept only when you run AI Radar yourself." if PUBLIC else
+                "Needs at least two days of collection. The daily schedule fills this in.")
     else:
         g = g.assign(gain=g["end"] - g["start"], pct=(g["end"] - g["start"]) / g["start"])
         st.dataframe(

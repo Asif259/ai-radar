@@ -1,11 +1,13 @@
 # AI Radar
 
-A local dashboard that collects what is new in AI tools from GitHub, YouTube, newsletters and Reddit, then lets you filter and search it.
+A dashboard that collects what is new in AI tools from GitHub, YouTube, newsletters and Reddit, then lets you filter and search it.
 
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Streamlit 1.68+](https://img.shields.io/badge/Streamlit-1.68%2B-FF4B4B?logo=streamlit&logoColor=white)
 ![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
+
+**[Live demo](https://ai-radar-black.vercel.app)**
 
 ## Features
 
@@ -161,7 +163,19 @@ No build or lint commands are configured.
 
 ## Deployment
 
-The project has no deployment files and is built to run on your own machine. It listens on localhost only and accepts only `localhost` and `127.0.0.1`, because the dashboard can save API keys. Hosting it needs changes to `.streamlit/config.toml` and `intel/guard.py`, plus real authentication in front of it.
+Live: https://ai-radar-black.vercel.app
+
+The hosted copy is read-only: no AI providers, no Refresh button, no AI summaries, and no growth history, because every deployment starts from a new database.
+
+`scripts/deploy.sh` collects fresh data and deploys the committed files to Vercel. Run it after `vercel login`:
+
+```bash
+scripts/deploy.sh
+```
+
+`.github/workflows/deploy.yml` runs the same script daily at 02:00 UTC. It needs the repository variables `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` and the secret `VERCEL_TOKEN`.
+
+The full version stays on your own machine: it listens on localhost only, because it can save API keys.
 
 ## Contributing
 
