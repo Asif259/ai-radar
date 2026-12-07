@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "developing-with-streamlit": {
+      "commit": "c69a265613f17cdd69d42e6f67b704214178fae5",
+      "computedHash": "f3a8a72566b27db4972db92d23cb59a944c10c9c5769f6bfb35d295472cdf397",
+      "skillPath": "developing-with-streamlit/SKILL.md",
+      "source": "streamlit/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
