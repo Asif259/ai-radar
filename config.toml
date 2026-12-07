@@ -76,3 +76,8 @@ stopwords = [
   "one", "two", "best", "top", "via", "vs", "part", "build", "building", "make", "guide", "tutorial",
   "step", "full", "free", "2025", "2026", "ai", "awesome", "list",
 ]
+
+[ai]
+# Items per AI request. 1 keeps one author's text from swaying another item's rating.
+# Raise it (e.g. 15) if a free tier's per-minute request limit gets in the way.
+batch = 1

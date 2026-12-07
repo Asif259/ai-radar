@@ -26,6 +26,11 @@ def _squash(s: str) -> str | None:
     return re.sub(r"\s+", " ", s).strip() or None
 
 
+def no_control_chars(s: str) -> str:
+    """Remote text bound for logs or the terminal: escape codes can't hide or forge lines."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", s)
+
+
 def strip_html(s: str | None) -> str | None:
     """HTML (e.g. RSS summaries) -> plain text with collapsed whitespace; None if nothing is left."""
     if not s:

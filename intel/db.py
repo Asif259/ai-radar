@@ -68,6 +68,7 @@ ADDED_COLUMNS = [
     ("items", "ai_provider", "TEXT"),
     ("items", "ai_model", "TEXT"),
     ("items", "ai_at", "TEXT"),
+    ("items", "ai_attempts", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -119,7 +120,10 @@ def upsert_items(conn: sqlite3.Connection, items: list[dict], day: str | None = 
                  -- GitHub's date is its last push, which moves; other sources keep their first date
                  published_at = CASE WHEN excluded.source = 'github'
                                      THEN excluded.published_at ELSE items.published_at END,
-                 collected_at = excluded.collected_at""",
+                 collected_at = excluded.collected_at
+               -- All feeds share the 'rss' id space: only the feed that created a row may change it.
+               WHERE items.source != 'rss'
+                  OR json_extract(items.extra, '$.feed') IS json_extract(excluded.extra, '$.feed')""",
             rows,
         )
         conn.executemany(
@@ -160,10 +164,16 @@ def all_items(conn) -> list[dict]:
     return [_row(r) for r in conn.execute("SELECT * FROM items")]
 
 
-def unrated(conn, limit: int) -> list[dict]:
-    """Newest items without an AI rating yet."""
+def unrated(conn, limit: int, max_attempts: int = 3) -> list[dict]:
+    """Newest items without an AI rating, skipping ones that already failed `max_attempts` times."""
     return [_row(r) for r in conn.execute(
-        "SELECT * FROM items WHERE ai_rating IS NULL ORDER BY published_at DESC LIMIT ?", (limit,))]
+        "SELECT * FROM items WHERE ai_rating IS NULL AND ai_attempts < ? ORDER BY published_at DESC LIMIT ?",
+        (max_attempts, limit))]
+
+
+def add_ai_attempt(conn, ids: list[int]) -> None:
+    with conn:
+        conn.executemany("UPDATE items SET ai_attempts = ai_attempts + 1 WHERE id = ?", [(i,) for i in ids])
 
 
 def set_ai(conn, rows: list[tuple[int, str, str, int]], provider: str, model: str) -> None:

@@ -8,6 +8,7 @@ import streamlit as st
 
 from aiengine import Engine, ProviderStore
 from intel import collect, config, db, scoring
+from intel.guard import origin_allowed, password_ok
 from intel.provider_ui import enabled_summary, providers_dialog
 from intel.trends import rising_terms
 
@@ -18,6 +19,19 @@ SOURCE_LABELS = {"github": "GitHub", "youtube": "YouTube", "rss": "Newsletters",
 BANDS = ["High", "Medium", "Low"]
 
 st.set_page_config(page_title="AI tools intelligence", page_icon=":material/insights:", layout="wide")
+
+
+# Before anything renders: only this dashboard's own page may drive it.
+if not origin_allowed(st.context.headers.get("Origin"), st.get_option("server.port")):
+    st.error("Open the dashboard at http://localhost, not through another page.")
+    st.stop()
+
+if (expected := os.environ.get("DASHBOARD_PASSWORD")) and not st.session_state.get("signed_in"):
+    given = st.text_input("Dashboard password", type="password", key="password")
+    if not password_ok(given, expected):
+        st.stop()
+    st.session_state.signed_in = True
+    st.rerun()
 
 
 @st.cache_resource

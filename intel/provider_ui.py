@@ -54,7 +54,13 @@ def _provider_row(p: dict, first: bool, last: bool) -> None:
                 store.move(pid, 1)
                 st.rerun(scope="fragment")
             if st.button("", icon=":material/delete:", key=f"del_{pid}", help="Remove provider"):
+                st.session_state[f"confirm_{pid}"] = True
+
+        if st.session_state.get(f"confirm_{pid}"):
+            st.warning(f"Remove {p['label']} and its saved key? This cannot be undone.")
+            if st.button("Yes, remove it", key=f"yes_{pid}"):
                 store.delete(pid)
+                del st.session_state[f"confirm_{pid}"]
                 st.rerun(scope="fragment")
 
         models = st.session_state.get(f"models_{pid}")

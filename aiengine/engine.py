@@ -65,8 +65,11 @@ class Engine:
 
 def parse_json(text: str):
     """JSON from a model reply, tolerating ```json fences or prose around one object/array."""
+    if len(text) > 1_000_000:
+        raise ContentError("answer too long")
     candidates = [text]
-    if m := re.search(r"```(?:json)?\s*(.*?)```", text, re.S):
+    # No \s* before the lazy group: together they backtrack quadratically on an unclosed fence.
+    if m := re.search(r"```(?:json)?(.*?)```", text, re.S):
         candidates.append(m.group(1))
     for open_, close in ("{}", "[]"):
         i, j = text.find(open_), text.rfind(close)

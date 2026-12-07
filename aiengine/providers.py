@@ -9,9 +9,15 @@ Error messages never contain request URLs or keys.
 
 from __future__ import annotations
 
+import json
 import re
+import time
 
 import httpx
+
+# Limits on what a provider endpoint can make us hold or wait for.
+MAX_BYTES = 5_000_000
+DEADLINE_S = 180  # whole response; httpx's own timeout only covers each read
 
 
 class ProviderError(Exception):
@@ -22,24 +28,29 @@ class ContentError(Exception):
     """The provider answered, but not with usable content."""
 
 
-def _check(r: httpx.Response, name: str) -> dict:
-    if r.is_error:
-        raise ProviderError(f"{name}: HTTP {r.status_code}")
+def _request(name: str, http: httpx.Client, method: str, url: str, **kw) -> dict:
+    """One request, with a size cap and a total deadline, returning decoded JSON."""
+    started, body = time.monotonic(), bytearray()
     try:
-        return r.json()
-    except ValueError as exc:
-        raise ProviderError(f"{name}: response was not JSON") from exc
-
-
-def _send(name: str, fn):
-    try:
-        return fn()
+        with http.stream(method, url, **kw) as r:
+            if r.is_error:
+                raise ProviderError(f"{name}: HTTP {r.status_code}")
+            for chunk in r.iter_bytes():
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise ProviderError(f"{name}: response too large")
+                if time.monotonic() - started > DEADLINE_S:
+                    raise ProviderError(f"{name}: response too slow")
     except httpx.ConnectError as exc:
         raise ProviderError(f"{name}: cannot connect (is the server running? is the URL right?)") from exc
     except httpx.TimeoutException as exc:
         raise ProviderError(f"{name}: timed out") from exc
     except httpx.HTTPError as exc:
         raise ProviderError(f"{name}: {type(exc).__name__}") from exc
+    try:
+        return json.loads(bytes(body))
+    except (ValueError, RecursionError) as exc:
+        raise ProviderError(f"{name}: response was not JSON") from exc
 
 
 class OpenAICompat:
@@ -52,11 +63,10 @@ class OpenAICompat:
         self.limit_field = "max_completion_tokens" if "api.openai.com" in self.base else "max_tokens"
 
     def complete(self, system: str, prompt: str, max_tokens: int) -> str:
-        r = _send("openai_compat", lambda: self.http.post(f"{self.base}/chat/completions", headers=self.headers, json={
+        data = _request("openai_compat", self.http, "POST", f"{self.base}/chat/completions", headers=self.headers, json={
             "model": self.model, self.limit_field: max_tokens,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-        }))
-        data = _check(r, "openai_compat")
+        })
         try:
             choice = data["choices"][0]
             text = choice["message"]["content"]
@@ -69,8 +79,8 @@ class OpenAICompat:
         return text
 
     def list_models(self) -> list[str]:
-        r = _send("openai_compat", lambda: self.http.get(f"{self.base}/models", headers=self.headers))
-        return sorted(m["id"] for m in _check(r, "openai_compat").get("data", []))
+        data = _request("openai_compat", self.http, "GET", f"{self.base}/models", headers=self.headers)
+        return sorted(m["id"] for m in data.get("data", []))
 
 
 class Gemini:
@@ -83,13 +93,12 @@ class Gemini:
         self.headers = {"x-goog-api-key": api_key}
 
     def complete(self, system: str, prompt: str, max_tokens: int) -> str:
-        r = _send("gemini", lambda: self.http.post(
-            f"{self.BASE}/models/{self.model}:generateContent", headers=self.headers, json={
+        data = _request(
+            "gemini", self.http, "POST", f"{self.BASE}/models/{self.model}:generateContent", headers=self.headers, json={
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {"maxOutputTokens": max_tokens},
-            }))
-        data = _check(r, "gemini")
+            })
         cand = (data.get("candidates") or [{}])[0]
         if cand.get("finishReason") == "MAX_TOKENS":
             raise ContentError("gemini: answer cut off at the token limit")
@@ -100,9 +109,9 @@ class Gemini:
         return text
 
     def list_models(self) -> list[str]:
-        r = _send("gemini", lambda: self.http.get(f"{self.BASE}/models", headers=self.headers,
-                                                  params={"pageSize": 1000}))
-        return sorted(m["name"].removeprefix("models/") for m in _check(r, "gemini").get("models", [])
+        data = _request("gemini", self.http, "GET", f"{self.BASE}/models", headers=self.headers,
+                        params={"pageSize": 1000})
+        return sorted(m["name"].removeprefix("models/") for m in data.get("models", [])
                       if "generateContent" in m.get("supportedGenerationMethods", []))
 
 

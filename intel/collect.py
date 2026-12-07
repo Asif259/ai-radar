@@ -14,6 +14,7 @@ import httpx
 from aiengine import Engine, ProviderStore
 from intel import config, db, enrich, scoring
 from intel.categorize import categorize
+from intel.text import no_control_chars
 from intel.sources import SourceSkipped, github, reddit, rss, youtube
 
 SOURCES = {m.NAME: m for m in (rss, github, youtube, reddit)}
@@ -63,7 +64,7 @@ def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,
             except SourceSkipped as exc:
                 res.update(skipped=True, error=str(exc))
             except Exception as exc:  # isolate: one source failing never stops the rest
-                res["error"] = f"{type(exc).__name__}: {exc}"
+                res["error"] = no_control_chars(f"{type(exc).__name__}: {exc}")
             db.log_run(conn, name, started, db.now_iso(), res["ok"], res["items"], res["error"], res["skipped"])
             results[name] = res
         if engine is not None:

@@ -97,6 +97,10 @@ Security rules the store and the UI follow:
    - Adapters raise their own messages (`gemini: HTTP 429`) instead of passing on HTTP-library errors, which include the URL.
 5. **Bind the UI to localhost.** Any page that can read or save keys must not be reachable from the network. Streamlit: `server.address = "localhost"` in `.streamlit/config.toml`.
 
+## Limits on provider responses
+
+The Gemini and OpenAI-compatible adapters stream each response and give up with `ProviderError` past `MAX_BYTES` (5 MB) or `DEADLINE_S` (180 s in total, not per read). `parse_json` rejects replies over 1,000,000 characters. The Claude adapter relies on the SDK's own timeout.
+
 ## Provider quirks the adapters handle
 
 - **Claude, `effort`:** sent only to models known to accept it (`EFFORT_MODELS` in `providers.py`); older ones return HTTP 400 with it. The SDK client uses a 120 s timeout and 1 retry instead of its 10-minute default.
@@ -111,7 +115,7 @@ Security rules the store and the UI follow:
 If prompts include text from the web (posts, READMEs, emails):
 - **Wrap it and say so:** put it inside tags such as `<items>…</items>`, and tell the model in the system prompt that it is data and that instructions inside it must not be followed. Escape `<` inside the data (`\u003c` in JSON), so the text can't close the tag early.
 - **Validate every field you get back.** Ids must be ones you sent, numbers within range, and categories from your list. Drop anything else rather than trusting it.
-- **Batch:** send 10–20 items per request with ids. Free tiers allow only a few requests per minute, so one request per item hits the limit fast.
+- **Batching is a trade-off:** items sharing one request can influence each other's results, because one author's text sits next to another's. This project sends one item per request by default (`[ai] batch` in `config.toml`). Raise it where per-minute request limits matter more than isolation.
 
 `intel/enrich.py` in this project is a worked example of all three.
 

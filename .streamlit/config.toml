@@ -1,6 +1,12 @@
 [browser]
 gatherUsageStats = false
 
+[client]
+# CSV download/copy would put strangers' titles into spreadsheets, where "=..." runs as a formula.
+disableDataExport = true
+
 [server]
 # Local only: the dashboard can read and save API keys.
 address = "localhost"
+# Refuse other Host names, so a website can't point its own domain at this server (DNS rebinding).
+allowedHosts = ["localhost", "127.0.0.1"]
