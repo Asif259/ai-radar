@@ -1,0 +1,25 @@
+[project]
+name = "intel"
+version = "0.1.0"
+description = "Collect and explore the AI tools landscape from GitHub, YouTube, RSS and Reddit."
+requires-python = ">=3.12"
+dependencies = [
+    "feedparser>=6.0.14",
+    "httpx>=0.29.0",
+    "streamlit>=1.68.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

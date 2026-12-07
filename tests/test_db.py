@@ -1,0 +1,66 @@
+from intel import db
+
+
+def item(**kw):
+    base = {
+        "source": "rss",
+        "source_id": "a1",
+        "title": "Agents everywhere",
+        "url": "https://example.com/a1",
+        "author": "x",
+        "description": "about agents",
+        "published_at": "2026-12-01T00:00:00+00:00",
+        "engagement": 10,
+        "extra": {"feed": "F"},
+    }
+    base.update(kw)
+    return base
+
+
+def test_upsert_twice_no_duplicates(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert_items(conn, [item(engagement=10)])
+    db.upsert_items(conn, [item(engagement=20)])
+    rows = db.all_items(conn)
+    assert len(rows) == 1
+    assert rows[0]["engagement"] == 20
+    assert rows[0]["extra"] == {"feed": "F"}
+
+
+def test_fts_finds_updated_description(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert_items(conn, [item()])
+    db.upsert_items(conn, [item(description="vector database")])
+    hits = db.query_items(conn, search="vector")
+    assert [h["source_id"] for h in hits] == ["a1"]
+    assert db.query_items(conn, search="agents") != []  # title still indexed
+
+
+def test_search_special_chars_do_not_raise(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert_items(conn, [item()])
+    for s in ['"AI/ML"', "c++", "-agent", '"', "   ", "NOT", "a*"]:
+        assert isinstance(db.query_items(conn, search=s), list)
+
+
+def test_filters(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert_items(conn, [
+        item(source="rss", source_id="1", published_at="2026-11-01T00:00:00+00:00"),
+        item(source="github", source_id="2", published_at="2026-12-05T00:00:00+00:00"),
+    ])
+    assert [r["source_id"] for r in db.query_items(conn, sources=["rss"])] == ["1"]
+    assert [r["source_id"] for r in db.query_items(conn, since="2026-12-01")] == ["2"]
+    assert [r["source_id"] for r in db.query_items(conn, until="2026-11-30")] == ["1"]
+    assert db.query_items(conn, categories=["agents"]) == []
+    db.set_derived(conn, [(r["id"], "agents", 50.0) for r in db.all_items(conn)])
+    assert len(db.query_items(conn, categories=["agents"])) == 2
+
+
+def test_log_run_and_last_runs(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.log_run(conn, "rss", "2026-12-01T00:00:00", "2026-12-01T00:01:00", True, 5, None)
+    db.log_run(conn, "rss", "2026-12-02T00:00:00", "2026-12-02T00:01:00", False, 0, "boom")
+    runs = db.last_runs(conn)
+    assert len(runs) == 1
+    assert runs[0]["error"] == "boom" and runs[0]["ok"] == 0
