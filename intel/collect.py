@@ -1,0 +1,70 @@
+"""Run collectors: each source isolated, results upserted, every run logged.
+
+CLI:  python -m intel.collect [source ...]
+"""
+
+import logging
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from typing import Mapping
+
+import httpx
+
+from intel import config, db
+from intel.sources import SourceSkipped, github, rss
+
+SOURCES = {m.NAME: m for m in (rss, github)}
+WINDOW_DAYS = 30
+
+
+def recompute(conn, cfg: dict) -> None:
+    """Recompute category and quality for every item (filled in by scoring step)."""
+
+
+def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,
+        client: httpx.Client | None = None) -> dict[str, dict]:
+    own = client is None
+    client = client or httpx.Client(timeout=20, headers={"User-Agent": "intel-dashboard/0.1"})
+    cutoff = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
+    results = {}
+    try:
+        for name, mod in SOURCES.items():
+            if names and name not in names:
+                continue
+            started = db.now_iso()
+            res = {"ok": False, "items": 0, "error": None, "skipped": False}
+            try:
+                items = [i for i in mod.fetch(cfg, env, client)
+                         if datetime.fromisoformat(i["published_at"]) >= cutoff]
+                res["items"] = db.upsert_items(conn, items)
+                res["ok"] = True
+            except SourceSkipped as exc:
+                res.update(skipped=True, error=str(exc))
+            except Exception as exc:  # isolate: one source failing never stops the rest
+                res["error"] = f"{type(exc).__name__}: {exc}"
+            db.log_run(conn, name, started, db.now_iso(), res["ok"], res["items"], res["error"])
+            results[name] = res
+        recompute(conn, cfg)
+    finally:
+        if own:
+            client.close()
+    return results
+
+
+def main(argv: list[str]) -> int:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    unknown = [a for a in argv if a not in SOURCES]
+    if unknown:
+        print(f"unknown source(s): {', '.join(unknown)}; choose from {', '.join(SOURCES)}")
+        return 2
+    conn = db.connect(os.environ.get("INTEL_DB", "data/intel.db"))
+    results = run(conn, config.load(), os.environ, argv or None)
+    for name, r in results.items():
+        status = "skipped" if r["skipped"] else ("ok" if r["ok"] else "FAILED")
+        print(f"{name}: {status} {r['items']} items" + (f" ({r['error']})" if r["error"] else ""))
+    return 0 if all(r["ok"] or r["skipped"] for r in results.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

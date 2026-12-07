@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Sample AI Newsletter</title>
+    <link>https://example.com</link>
+    <item>
+      <title>MCP servers are everywhere</title>
+      <link>https://example.com/mcp</link>
+      <guid>post-1</guid>
+      <author>jane@example.com (Jane)</author>
+      <pubDate>Mon, 30 Nov 2026 10:00:00 GMT</pubDate>
+      <description>&lt;p&gt;Agents now talk to &lt;b&gt;tools&lt;/b&gt; &amp;amp; data &amp;mdash; fast.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>A post with no date</title>
+      <link>https://example.com/nodate</link>
+      <guid>post-2</guid>
+      <description>Plain text body.</description>
+    </item>
+    <item>
+      <title>MCP servers are everywhere (repost)</title>
+      <link>https://example.com/mcp</link>
+      <guid>post-1</guid>
+      <pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
