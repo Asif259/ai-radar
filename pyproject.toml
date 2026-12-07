@@ -1,5 +1,5 @@
 [project]
-name = "intel"
+name = "ai-radar"
 version = "0.1.0"
 description = "Collect and explore the AI tools landscape from GitHub, YouTube, RSS and Reddit."
 requires-python = ">=3.12"
@@ -16,6 +16,7 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-root = ""
+module-name = "intel"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

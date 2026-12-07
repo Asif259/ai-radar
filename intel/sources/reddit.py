@@ -11,7 +11,7 @@ from intel.sources import SourceSkipped
 from intel.text import plain_text
 
 NAME = "reddit"
-USER_AGENT = "script:intel-dashboard:0.1 (personal research dashboard)"
+USER_AGENT = "script:ai-radar:0.1 (personal research dashboard)"
 
 
 def normalize(listing: dict, cfg: dict) -> list[dict]:

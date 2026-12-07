@@ -18,7 +18,7 @@ SOURCE_LABELS = {"github": "GitHub", "youtube": "YouTube", "rss": "Newsletters",
                  "ai": "AI summaries"}
 BANDS = ["High", "Medium", "Low"]
 
-st.set_page_config(page_title="AI tools intelligence", page_icon=":material/insights:", layout="wide")
+st.set_page_config(page_title="AI Radar", page_icon=":material/radar:", layout="wide")
 
 
 def footer():
@@ -109,7 +109,7 @@ with st.sidebar:
                 else:
                     st.markdown(f":red[:material/error:] {label}: {r['error']}")
 
-st.title("AI tools intelligence", anchor=False)
+st.title("AI Radar", anchor=False)
 
 df = load(DB_PATH, tuple(sources or ()), tuple(categories or ()),
           str(since) if since else "", str(until) if until else "", search or "")

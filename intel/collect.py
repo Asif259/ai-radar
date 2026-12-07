@@ -48,7 +48,7 @@ def run(conn, cfg: dict, env: Mapping[str, str], names: list[str] | None = None,
         client: httpx.Client | None = None, engine: Engine | None = None, ai_limit: int = 200) -> dict[str, dict]:
     """Collect, then (with an engine) summarize and rate new items, then recompute scores."""
     own = client is None
-    client = client or httpx.Client(timeout=20, headers={"User-Agent": "intel-dashboard/0.1"})
+    client = client or httpx.Client(timeout=20, headers={"User-Agent": "ai-radar/0.1"})
     cutoff = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
     results = {}
     try:

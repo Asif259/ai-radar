@@ -1,4 +1,4 @@
-# AI Tools Intelligence Dashboard
+# AI Radar
 
 A local dashboard that collects what is new in AI tools from GitHub, YouTube, newsletters and Reddit, then lets you filter and search it.
 
@@ -95,11 +95,11 @@ docs/              design notes and the AI engine guide
 Clone the repository:
 
 ```bash
-git clone https://github.com/Asif259/data-intelligence-dashboard.git
+git clone https://github.com/Asif259/ai-radar.git
 ```
 
 ```bash
-cd data-intelligence-dashboard
+cd ai-radar
 ```
 
 ```bash

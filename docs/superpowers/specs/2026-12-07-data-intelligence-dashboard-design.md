@@ -1,4 +1,4 @@
-# Data Intelligence Dashboard — Design
+# AI Radar — Design
 
 Date: 2026-12-07
 Status: approved 2026-12-07

@@ -1,4 +1,4 @@
-# Data Intelligence Dashboard
+# AI Radar
 
 Local tool that collects items about the **AI tools landscape** from GitHub, YouTube, newsletters (RSS) and Reddit. It stores them in one SQLite database and shows them in a Streamlit dashboard with filters and full-text search.
 

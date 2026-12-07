@@ -4,7 +4,7 @@
 #   scripts/schedule.sh remove
 #   scripts/schedule.sh status
 set -euo pipefail
-LABEL="local.intel-dashboard.collect"
+LABEL="local.ai-radar.collect"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 SCRIPT="${0:A:h}/collect.sh"
 
