@@ -25,17 +25,17 @@ There are no user accounts or admin panel. One optional password protects the wh
 
 The data shown is public content collected from GitHub and newsletters. No YouTube or Reddit keys were set.
 
-**Overview:** totals, items per source and quality per source.
+**Overview:** totals and new items per day.
 
-![Dashboard overview with filters, totals and two bar charts](docs/screenshots/01-dashboard-overview.png)
+![Dashboard overview with filters, totals and a timeline](docs/screenshots/01-dashboard-overview.png)
 
-**Timeline and trends:** new items per day, and words that rose this week.
+**Trends and sources:** rising words beside items and quality per source, then the growth panel.
 
-![Line chart of new items per day above a trending topics chart](docs/screenshots/02-timeline-and-trends.png)
+![Trending topics, sources and quality, and fastest growing](docs/screenshots/02-trends-and-sources.png)
 
-**Items:** the growth panel (it needs two days of data) and the item table.
+**Items:** the full list, on its own tab.
 
-![Fastest growing panel and the table of items](docs/screenshots/03-growth-and-items.png)
+![Table of items with source, category, score and date](docs/screenshots/03-items.png)
 
 **Search:** item counts, charts and tables follow the filters.
 

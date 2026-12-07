@@ -7,7 +7,8 @@ stage="$(mktemp -d)/ai-radar"
 trap 'rm -rf "$(dirname "$stage")"' EXIT
 mkdir -p "$stage"
 git archive HEAD | tar -x -C "$stage"
-cp "$stage/deploy/streamlit.toml" "$stage/.streamlit/config.toml"
+sed -n '/^\[theme\]/,$p' "$stage/.streamlit/config.toml" > "$stage/theme.toml"
+cat "$stage/deploy/streamlit.toml" "$stage/theme.toml" > "$stage/.streamlit/config.toml"
 rm -rf "$stage/tests" "$stage/docs"
 # .gitignore hides data/ from uploads; .vercelignore replaces it so the snapshot goes up.
 printf ".vercel\n.env*\nnone.json\n" > "$stage/.vercelignore"

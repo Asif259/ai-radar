@@ -10,3 +10,26 @@ disableDataExport = true
 address = "localhost"
 # Refuse other Host names, so a website can't point its own domain at this server (DNS rebinding).
 allowedHosts = ["localhost", "127.0.0.1"]
+
+# Theme ("clear daylight"). Keep these sections last: scripts/deploy.sh copies from [theme] to the end.
+[theme]
+base = "light"
+primaryColor = "#c4441f"      # coral: the one accent (selection, focus, active tab)
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eef5f5"
+textColor = "#10282d"
+linkColor = "#0f6e7a"
+borderColor = "#d6e4e5"
+blueColor = "#0f6e7a"         # "blue" widgets (info boxes, score bars) follow the teal
+baseRadius = "0.5rem"
+font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap"
+headingFont = "'Bricolage Grotesque':https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap"
+dataframeHeaderBackgroundColor = "#eef5f5"
+chartCategoricalColors = ["#0f6e7a", "#e4572e", "#7bb8bd", "#c99a2e"]
+
+[theme.sidebar]
+backgroundColor = "#0d3b42"
+secondaryBackgroundColor = "#155059"
+textColor = "#eaf5f5"
+borderColor = "#2c6770"
+primaryColor = "#ff8a65"      # lighter coral, readable on the teal

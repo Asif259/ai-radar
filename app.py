@@ -21,6 +21,11 @@ BANDS = ["High", "Medium", "Low"]
 PUBLIC = os.environ.get("INTEL_PUBLIC") == "1"
 
 st.set_page_config(page_title="AI Radar", page_icon=":material/radar:", layout="wide")
+# Streamlit leaves a screen's worth of padding above and beside the page; give that room to the data.
+st.html("""<style>
+[data-testid="stMainBlockContainer"] { padding: 3.5rem 2rem 2rem; max-width: 90rem; }
+@media (max-width: 640px) { [data-testid="stMainBlockContainer"] { padding-inline: 1rem; } }
+</style>""")
 
 
 def footer():
@@ -133,120 +138,117 @@ if df.empty:
 runs = [r for r in db.last_runs(conn) if not r["skipped"] and r["source"] != "ai"]
 week_ago = pd.Timestamp(datetime.now(timezone.utc) - timedelta(days=7))
 last_run = max((r["finished_at"] for r in runs), default=None)
-with st.container(horizontal=True):
-    st.metric("Items", f"{len(df):,}", border=True)
-    st.metric("New this week", f"{int((df['published'] >= week_ago).sum()):,}", border=True)
-    st.metric("Sources ok", f"{sum(r['ok'] for r in runs)} / {len(runs)}", border=True,
+with st.container(horizontal=True, gap="medium"):
+    st.metric("Items", f"{len(df):,}", width="content")
+    st.metric("New this week", f"{int((df['published'] >= week_ago).sum()):,}", width="content")
+    st.metric("Sources ok", f"{sum(r['ok'] for r in runs)} / {len(runs)}", width="content",
               help="Result of each source's most recent run")
     st.metric("Last run", pd.Timestamp(last_run).strftime("%b %d, %H:%M UTC") if last_run else "never",
-              border=True)
+              width="content")
 
-# ---- charts row ----
-left, right = st.columns(2)
-with left, st.container(border=True):
-    st.markdown("**Items by source**")
-    by_source = df.groupby("source_label").size().rename("items").reset_index()
-    st.echarts_chart({
-        "tooltip": {"trigger": "axis"},
-        "dataset": {"source": by_source},
-        "xAxis": {"type": "category"},
-        "yAxis": {},
-        "series": [{"type": "bar", "encode": {"x": "source_label", "y": "items"}}],
-    }, height=300, alt="Number of items collected from each source")
+overview, items = st.tabs(["Overview", "Items"])
 
-with right, st.container(border=True):
-    st.markdown("**Quality by source**")
-    bands = (df.pivot_table(index="source_label", columns="band", values="id", aggfunc="count", fill_value=0)
-             .reindex(columns=BANDS, fill_value=0).reset_index())
-    st.echarts_chart({
-        "legend": {},
-        "tooltip": {"trigger": "axis"},
-        "dataset": {"source": bands},
-        "xAxis": {"type": "category"},
-        "yAxis": {},
-        "series": [{"type": "bar", "stack": "q", "name": b, "encode": {"x": "source_label", "y": b}}
-                   for b in BANDS],
-    }, height=300, alt="High, medium and low quality items per source")
-
-with st.container(border=True):
-    st.markdown("**New items per day**")
-    daily = (df.assign(day=df["published"].dt.strftime("%Y-%m-%d"))
-             .pivot_table(index="day", columns="source_label", values="id", aggfunc="count", fill_value=0)
-             .sort_index().reset_index())
-    st.echarts_chart({
-        "legend": {},
-        "tooltip": {"trigger": "axis"},
-        "dataset": {"source": daily},
-        "xAxis": {"type": "category"},
-        "yAxis": {},
-        "series": [{"type": "line", "name": c, "showSymbol": False, "encode": {"x": "day", "y": c}}
-                   for c in daily.columns[1:]],
-    }, height=300, alt="Timeline of new items published per day by source")
-
-with st.container(border=True):
-    st.markdown("**Trending topics**")
-    st.caption("Words and phrases in titles: last 7 days vs the 7 days before")
-    # GitHub titles are "owner/repo", so its descriptions say more about the topic.
-    text = df["description"].where(df["source"].eq("github") & df["description"].notna(), df["title"])
-    age = pd.Timestamp(datetime.now(timezone.utc)) - df["published"]
-    recent = text[age <= pd.Timedelta(days=7)].tolist()
-    prior = text[(age > pd.Timedelta(days=7)) & (age <= pd.Timedelta(days=14))].tolist()
-    stopwords = set(config.load().get("trends", {}).get("stopwords", []))
-    rising = pd.DataFrame(rising_terms(recent, prior, stopwords), columns=["term", "this week", "last week"])
-    if rising.empty:
-        st.info("Not enough recent items yet to spot a trend.")
-    else:
-        rising = rising.iloc[::-1]  # biggest riser at the top of a horizontal bar chart
+# ---- overview: what changed over time, what is rising, where it comes from ----
+with overview:
+    with st.container(border=True):
+        st.markdown("**New items per day**")
+        daily = (df.assign(day=df["published"].dt.strftime("%Y-%m-%d"))
+                 .pivot_table(index="day", columns="source_label", values="id", aggfunc="count", fill_value=0)
+                 .sort_index().reset_index())
         st.echarts_chart({
             "legend": {},
             "tooltip": {"trigger": "axis"},
-            "dataset": {"source": rising},
-            "yAxis": {"type": "category"},
-            "xAxis": {},
-            "series": [{"type": "bar", "name": c, "encode": {"y": "term", "x": c}}
-                       for c in ("this week", "last week")],
-        }, height=60 + 22 * len(rising) * 2, alt="Terms appearing most more often this week than last week")
+            "dataset": {"source": daily},
+            "xAxis": {"type": "category"},
+            "yAxis": {},
+            "series": [{"type": "line", "name": c, "showSymbol": False, "encode": {"x": "day", "y": c}}
+                       for c in daily.columns[1:]],
+        }, height=260, alt="Timeline of new items published per day by source")
 
-with st.container(border=True):
-    st.markdown("**Fastest growing**")
-    st.caption("Stars, views or upvotes gained in the last 7 days, ranked by % growth")
-    week_start = str((datetime.now(timezone.utc) - timedelta(days=7)).date())
-    g = pd.DataFrame(db.growth(conn, since=week_start))
-    if not g.empty:
-        g = g.merge(df[["id", "title", "url", "source_label"]], on="id")  # follow the sidebar filters
-        g = g[g["start"] >= 10]  # skip tiny bases where 1 -> 5 reads as +400%
-    if g.empty:
-        st.info("Growth history is kept only when you run AI Radar yourself." if PUBLIC else
-                "Needs at least two days of collection. The daily schedule fills this in.")
-    else:
-        g = g.assign(gain=g["end"] - g["start"], pct=(g["end"] - g["start"]) / g["start"])
-        st.dataframe(
-            g.sort_values("pct", ascending=False).head(15)[
-                ["title", "url", "source_label", "gain", "pct", "since"]
-            ].rename(columns={"title": "Title", "url": "Link", "source_label": "Source", "gain": "Gain",
-                              "pct": "Gain %", "since": "Since"}),
-            hide_index=True,
-            column_config={
-                "Link": st.column_config.LinkColumn(display_text="Open"),
-                "Gain": st.column_config.NumberColumn(format="compact"),
-                "Gain %": st.column_config.NumberColumn(format="percent"),
-            },
-        )
+    left, right = st.columns([3, 2])
+    with left, st.container(border=True, height="stretch"):
+        st.markdown("**Trending topics**")
+        st.caption("Words and phrases in titles: last 7 days vs the 7 days before")
+        # GitHub titles are "owner/repo", so its descriptions say more about the topic.
+        text = df["description"].where(df["source"].eq("github") & df["description"].notna(), df["title"])
+        age = pd.Timestamp(datetime.now(timezone.utc)) - df["published"]
+        recent = text[age <= pd.Timedelta(days=7)].tolist()
+        prior = text[(age > pd.Timedelta(days=7)) & (age <= pd.Timedelta(days=14))].tolist()
+        stopwords = set(config.load().get("trends", {}).get("stopwords", []))
+        rising = pd.DataFrame(rising_terms(recent, prior, stopwords)[:10],
+                              columns=["term", "this week", "last week"])
+        if rising.empty:
+            st.info("Not enough recent items yet to spot a trend.")
+        else:
+            rising = rising.iloc[::-1]  # biggest riser at the top of a horizontal bar chart
+            st.echarts_chart({
+                "color": ["#e4572e", "#b9d6d9"],  # this week stands out
+                "legend": {},
+                "grid": {"containLabel": True},
+                "tooltip": {"trigger": "axis"},
+                "dataset": {"source": rising},
+                "yAxis": {"type": "category"},
+                "xAxis": {},
+                "series": [{"type": "bar", "name": c, "encode": {"y": "term", "x": c}}
+                           for c in ("this week", "last week")],
+            }, height=360, alt="Terms appearing most more often this week than last week")
+    with right, st.container(border=True, height="stretch"):
+        st.markdown("**Sources and quality**")
+        bands = (df.pivot_table(index="source_label", columns="band", values="id", aggfunc="count", fill_value=0)
+                 .reindex(columns=BANDS, fill_value=0).reset_index())
+        st.echarts_chart({
+            "color": ["#0f6e7a", "#7bb8bd", "#d6e4e5"],  # one hue, strongest = best
+            "legend": {},
+            "tooltip": {"trigger": "axis"},
+            "dataset": {"source": bands},
+            "xAxis": {"type": "category"},
+            "yAxis": {},
+            "series": [{"type": "bar", "stack": "q", "name": b, "encode": {"x": "source_label", "y": b}}
+                       for b in BANDS],
+        }, height=360, alt="High, medium and low quality items per source")
 
-# ---- results table ----
-with st.container(border=True):
-    st.markdown("**Items**")
-    table = df.sort_values("published", ascending=False)[
-        ["title", "ai_summary", "url", "source_label", "category", "quality_score", "ai_rating", "published"]
-    ].rename(columns={"title": "Title", "ai_summary": "AI summary", "url": "Link", "source_label": "Source",
-                      "category": "Category", "quality_score": "Score", "ai_rating": "AI rating",
-                      "published": "Published"})
+    with st.container(border=True):
+        st.markdown("**Fastest growing**")
+        st.caption("Stars, views or upvotes gained in the last 7 days, ranked by % growth")
+        week_start = str((datetime.now(timezone.utc) - timedelta(days=7)).date())
+        g = pd.DataFrame(db.growth(conn, since=week_start))
+        if not g.empty:
+            g = g.merge(df[["id", "title", "url", "source_label"]], on="id")  # follow the sidebar filters
+            g = g[g["start"] >= 10]  # skip tiny bases where 1 -> 5 reads as +400%
+        if g.empty:
+            st.info("Growth history is kept only when you run AI Radar yourself." if PUBLIC else
+                    "Needs at least two days of collection. The daily schedule fills this in.")
+        else:
+            g = g.assign(gain=g["end"] - g["start"], pct=(g["end"] - g["start"]) / g["start"])
+            st.dataframe(
+                g.sort_values("pct", ascending=False).head(15)[
+                    ["title", "url", "source_label", "gain", "pct", "since"]
+                ].rename(columns={"title": "Title", "url": "Link", "source_label": "Source", "gain": "Gain",
+                                  "pct": "Gain %", "since": "Since"}),
+                hide_index=True,
+                column_config={
+                    "Link": st.column_config.LinkColumn(display_text="Open"),
+                    "Gain": st.column_config.NumberColumn(format="compact"),
+                    "Gain %": st.column_config.NumberColumn(format="percent"),
+                },
+            )
+
+# ---- items ----
+with items:
+    columns = {"title": "Title", "source_label": "Source", "category": "Category", "quality_score": "Score",
+               "published": "Published", "url": "Link", "ai_rating": "AI rating", "ai_summary": "AI summary"}
+    table = df.sort_values("published", ascending=False)[list(columns)].rename(columns=columns)
+    # Without an AI provider these two are columns of "None".
+    shown = [c for c in table.columns if not (c.startswith("AI ") and table[c].isna().all())]
     st.dataframe(
         table,
         hide_index=True,
+        height=600,
+        column_order=shown,
         column_config={
-            "Link": st.column_config.LinkColumn(display_text="Open"),
-            "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.0f"),
+            "Title": st.column_config.TextColumn(width="large"),
+            "Link": st.column_config.LinkColumn(display_text="Open", width="small"),
+            "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.0f", color="blue"),
             "AI rating": st.column_config.NumberColumn(format="%d / 10"),
             "Published": st.column_config.DatetimeColumn(format="MMM D, YYYY"),
         },
