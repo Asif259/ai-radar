@@ -18,6 +18,7 @@ A dashboard that collects what is new in AI tools from GitHub, YouTube, newslett
 - Charts items and quality by source, new items per day, trending words and the fastest-growing items.
 - Optional AI summaries, categories and 1–10 ratings from Gemini, Claude or any OpenAI-compatible server (including Ollama and LM Studio), with failover.
 - Optional daily collection on macOS through launchd.
+- A hosted, read-only copy on Vercel: visitors can add their own cloud AI key and summarize the newest items. Keys and results stay in that visit only.
 
 There are no user accounts or admin panel. One optional password protects the whole dashboard.
 
@@ -81,7 +82,11 @@ intel/
   provider_ui.py   AI providers dialog
 aiengine/          reusable multi-provider AI engine
 config.toml        queries, feeds, subreddits, categories
-scripts/           daily collection (macOS)
+scripts/           daily collection (macOS) and Vercel deploy
+deploy/            settings for the hosted, read-only copy
+.github/workflows/ daily hosted deploy (GitHub Actions)
+humans.txt         creator credit, served at /humans.txt
+LICENSE            MIT
 tests/             tests and saved sample API responses
 docs/              design notes and the AI engine guide
 ```
@@ -138,6 +143,7 @@ uv run --env-file .env streamlit run server.py
 | `ANTHROPIC_API_KEY` | No | Used by a Claude provider saved without a key | `<your key>` |
 | `INTEL_DB` | No | Database path | `data/intel.db` |
 | `INTEL_PROVIDERS` | No | AI provider settings path | `data/providers.json` |
+| `INTEL_PUBLIC` | No | Set only by `scripts/deploy.sh` for the hosted copy: read-only, no Refresh, visitor-session AI | `1` |
 
 ### AI summaries
 
